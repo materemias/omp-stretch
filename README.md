@@ -22,9 +22,9 @@ omp plugin marketplace add materemias/omp-stretch
 omp plugin install omp-stretch@omp-stretch
 ```
 
-Then set it up for where you run omp:
+It needs omp 19.2.0 or newer. Then set it up for where you run omp:
 
-- **Plain terminal** (kitty, Ghostty, WezTerm, tmux, …), omp 18.17.0 or newer: turn on **Tools → Extensions → Extension Reply Renderers** in omp's settings, or add this to `~/.omp/agent/config.yml`:
+- **Plain terminal** (kitty, Ghostty, WezTerm, tmux, …): turn on **Tools → Extensions → Extension Reply Renderers** in omp's settings, or add this to `~/.omp/agent/config.yml`:
 
   ```yaml
   extensionRenderers:
@@ -32,15 +32,15 @@ Then set it up for where you run omp:
   ```
 
   Then pick how you open stretches. omp's link hint key (`app.links.hint`, `Alt+O` by default) works out of the box. To click them instead, also turn on **Appearance → Display → Mouse Click-to-Focus**, or add `mouse: true` under `tui:` in `config.yml`. While mouse mode is on, omp takes over the mouse: select text with `Shift`+drag and scroll with `Shift`+wheel.
-- **Tern**, omp 18.11.0 or newer: link the Tern plugin, which opens stretches on click:
+- **Tern**: link the Tern plugin, which opens stretches on click:
 
   ```sh
   tern plugin link ~/.omp/plugins/node_modules/omp-stretch/tern-plugin
   ```
 
-  On omp 19.2.0 or newer, also turn on **Extension Reply Renderers** as for a plain terminal: Tern draws the stretches through it.
+  Then turn on **Extension Reply Renderers** as for a plain terminal: Tern draws the stretches through it.
 
-Restart omp, then run `/stretch status`. Its `Clicks:` line should say `on`; if it says `off`, it lists what is missing. Until then, the model isn't asked to write stretches, and replies that already hold some show them fully open (in Tern on omp 19.2.0 or newer, as raw `{{short|long}}` markup).
+Restart omp, then run `/stretch status`. Its `Clicks:` line should say `on`; if it says `off`, it lists what is missing. Until then, the model isn't asked to write stretches, and replies that already hold some show them fully open, or as raw `{{short|long}}` markup while **Extension Reply Renderers** is off.
 
 Using omp on another machine through Tern remoting? Install the Tern plugin on both: on the machine running omp as above, and on the one whose Tern window you click in. The window side needs no omp:
 
@@ -99,8 +99,7 @@ Each of these runs fine on its own, and none needs setup for the others.
 
 ## Limits
 
-- **In Tern on omp before 19.2.0, it can break with any omp release.** There, Tern draws through a patch of an internal omp method. If that method is gone, the extension turns itself off; if it changes, the worst case is the raw `{{short|long}}` markup. From omp 19.2.0, Tern draws through omp's extension API instead. Your sessions always keep the full text.
-- In a plain terminal, the links and picks go through omp's extension API and keep working without the patch. The patch only keeps replies readable while **Extension Reply Renderers** is off: without it, they show the raw markup there.
+- With **Extension Reply Renderers** off, replies that already hold stretches show the raw `{{short|long}}` markup. Your sessions always keep the full text.
 - In a plain terminal, a stretch opens at once instead of growing word by word, and a ✦ answer appears when it's finished while the footer counts the seconds: redrawing a reply in scrollback rebuilds the whole scrollback, so neither can animate there.
 - Which stretches are open is forgotten when omp restarts.
 - `/btw` answers come plain, since that panel can't open stretches.

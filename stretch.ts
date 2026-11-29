@@ -3,12 +3,10 @@
 // model's markup as written.
 //
 // In Tern, clicks reach omp through the `omp-stretch` Tern plugin (tern-plugin/), which claims links
-// to cc-stretch.invalid and drops each as a file in this process's click directory. Up to omp 19.1
-// Tern draws those links by patching AssistantMessageComponent.updateContent; from omp 19.2, whose
-// reactive TUI has no such class, an assistant text renderer draws them, as it does everywhere else.
-// In a plain terminal that renderer draws `cc-stretch:` links that omp lets the reader pick by hint
-// tag or click and hands to `link_activate`; the patch only covers omp's renderers being off. Where
-// no pick can land, stretches are drawn open and the model is not asked to write them.
+// to cc-stretch.invalid and drops each as a file in this process's click directory. omp's assistant
+// text renderer draws those links; in a plain terminal it draws `cc-stretch:` links that omp lets the
+// reader pick by hint tag or click and hands to `link_activate`. Where no pick can land, stretches
+// are drawn open and the model is not asked to write them.
 import {
   type FSWatcher,
   mkdirSync,
@@ -55,26 +53,8 @@ import {
 } from "./stretch-core.ts";
 import { CURRENT, checkForUpdate, checksEnabled, errorText, installUpdate, knownUpdate } from "./update.ts";
 
-/** The part of omp's `AssistantMessageComponent` (omp 18.11 to 19.1) the Tern patch uses. */
-interface AssistantMessageComponent {
-  updateContent(message: AssistantMessage, opts?: { transient?: boolean }): void;
-}
-
-// An internal omp module, served to extensions from omp 18.11.0 until the reactive TUI of 19.2
-// removed it, so it cannot be imported statically. Without it, Tern draws through omp's extension
-// text renderers instead. From omp 19.3 the loader refuses an extension whose source names this
-// module, so the specifier is assembled at runtime.
-const ASSISTANT_MESSAGE_MODULE = ["@oh-my-pi", "pi-tui", "chat", "assistant-message"].join("/");
-const Component: { prototype: AssistantMessageComponent } | undefined = await import(ASSISTANT_MESSAGE_MODULE).then(
-  module =>
-    typeof module.AssistantMessageComponent?.prototype?.updateContent === "function"
-      ? module.AssistantMessageComponent
-      : undefined,
-  () => undefined,
-);
-
-// omp's handle on `extensionRenderers.assistantText`, internal like the module above (from omp
-// 18.17.0): omp calls extension text renderers only while it is on, and this is the value it reads.
+// omp's handle on `extensionRenderers.assistantText`, an internal module: omp calls extension text
+// renderers only while it is on, and this is the value it reads.
 const textRenderersSetting = await import("@oh-my-pi/pi-coding-agent/extensibility/settings").then(
   module =>
     typeof module.cfgExtensionAssistantTextRenderers?.get === "function" ? module.cfgExtensionAssistantTextRenderers : undefined,
@@ -84,24 +64,12 @@ const textRenderersSetting = await import("@oh-my-pi/pi-coding-agent/extensibili
 /** Whether omp draws replies through extension text renderers. */
 const textRenderersOn = () => textRenderersSetting?.get(ompSettings) === true;
 
-// omp's bound keys, to name the link hint key in the footer; internal modules, so either may be
-// missing. omp 19.2 and later expose the keybindings manager; older omp served `editorKey` from a
-// pi-tui module the 19.3 loader refuses by name, so that specifier is assembled at runtime.
-const KEYBINDING_HINTS_MODULE = ["@oh-my-pi", "pi-tui", "chrome", "keybinding-hints"].join("/");
-const linkHintKey: (() => string) | undefined = await import("@oh-my-pi/pi-coding-agent/config/keybindings/keybindings")
-  .then(module =>
-    typeof module.getKeybindings === "function"
-      ? () => module.getKeybindings().keysFor("app.links.hint").join("/")
-      : undefined,
-  )
-  .catch(() => undefined)
-  .then(async found =>
-    found ??
-    (await import(KEYBINDING_HINTS_MODULE).then(
-      module => (typeof module.editorKey === "function" ? () => module.editorKey("app.links.hint") : undefined),
-      () => undefined,
-    )),
-  );
+// omp's bound keys, to name the link hint key in the footer; an internal module, so it may be missing.
+const linkHintKey: (() => string) | undefined = await import("@oh-my-pi/pi-coding-agent/config/keybindings/keybindings").then(
+  module =>
+    typeof module.getKeybindings === "function" ? () => module.getKeybindings().keysFor("app.links.hint").join("/") : undefined,
+  () => undefined,
+);
 
 const NOTE_TYPE = "cc-stretch.read";
 /** Session entry holding one ✦ answer: `{ block, key, text }`, never sent to the model. */
@@ -111,44 +79,28 @@ const DEEPEN_MAX_TOKENS = 1500;
 const HREF = `https://cc-stretch.invalid/${process.pid}/`;
 const CLICK_DIR = join(clickRoot(process.env), String(process.pid));
 const CLICKABLE = process.env.TERN_PANE !== undefined;
-/** Tern drawing through the patch (omp up to 19.1); otherwise omp's text renderer draws, in Tern too. */
-const TERN_PATCH = CLICKABLE && Component !== undefined;
 const FRAME_MS = 33;
 
 /** A text block of one reply: `${message.timestamp}.${contentIndex}`, the index in the whole reply. */
 type BlockId = string;
 
 type Growth = { timestamp: number; block: BlockId; key: string; start: number; duration: number };
-type Content = AssistantMessage["content"];
 
 /**
  * State shared by every session of this process and by every import of this file: a reload imports
- * the file again, while the prototype patch and the click watcher belong to the process.
+ * the file again, while the click watcher belongs to the process.
  */
 type Shared = {
   /** Stretch keys drawn open, per block. */
   openKeys: Map<BlockId, Set<string>>;
   /** `${blockId}\0${key}` of every stretch the reader opened; what the next note reports. */
   seen: Set<string>;
-  /** Final replies with stretches on screen, by timestamp: the whole reply and the components drawing it. */
-  shown: Map<number, { message: AssistantMessage; components: WeakRef<AssistantMessageComponent>[] }>;
   /**
-   * Where the text renderer draws, the text of each block it drew, as written. Picks resolve against
-   * it, since a block sealed at a tool call draws links before its reply is in `shown`, and its ids
-   * say which replies a mode change redraws, with or without the patch.
+   * The text of each block the text renderer drew, as written. Picks resolve against it, since a
+   * block sealed at a tool call draws links before its reply ends, and its ids say which replies a
+   * mode change redraws.
    */
   renderedBlocks: Map<BlockId, string>;
-  /**
-   * The part of its reply each component draws. omp draws a reply with tool calls as one component per
-   * segment, each holding only its own blocks under the reply's timestamp.
-   */
-  segments: WeakMap<AssistantMessageComponent, AssistantMessage>;
-  /** Whole replies by timestamp, from `message_end` and the session branch, to count block indexes in. */
-  replies: Map<number, AssistantMessage>;
-  /** Content this patch drew, mapped to the content it was drawn from. */
-  sources: WeakMap<Content, Content>;
-  /** The main session's branch, to find a reply drawn from history. */
-  branch?: () => readonly unknown[];
   /** Set once the exit hook that removes the click directory is registered. */
   exitHook?: boolean;
   growing?: Growth;
@@ -157,7 +109,6 @@ type Shared = {
    * stretches already written are drawn open.
    */
   mode?: Mode;
-  requestRender?: () => void;
   /** Whether omp lets the reader pick `cc-stretch:` links now; set by the main TUI session outside Tern. */
   linkClicks?: () => boolean;
   /** Draws a reply again through omp's text renderers (`ctx.ui.rerenderMessage`), outside Tern. */
@@ -169,9 +120,7 @@ type Shared = {
   /** While `redrawAll` runs: the replies drawn so far, by whichever redraw reached them. */
   drawnNow?: Set<number>;
   watcher?: FSWatcher;
-  /** omp's own method while the patch is installed. */
-  original?: AssistantMessageComponent["updateContent"];
-  /** For tern-awui's tern-mobile extension, while the patch is installed: see `bridge` below. */
+  /** For tern-awui's tern-mobile extension: see `bridge` below. */
   bridge?: StretchBridge;
   /** ✦ answers per block, spliced into the block's text before it is parsed. */
   answers: Map<BlockId, DeepenAnswer[]>;
@@ -221,25 +170,16 @@ type StretchBridge = {
 const state = ((globalThis as Record<symbol, Partial<Shared> | undefined>)[Symbol.for("omp-stretch")] ??= {});
 state.openKeys ??= new Map();
 state.seen ??= new Set();
-state.shown ??= new Map();
 state.renderedBlocks ??= new Map();
-state.segments ??= new WeakMap();
-state.replies ??= new Map();
-state.sources ??= new WeakMap();
 state.answers ??= new Map();
 state.running ??= new Map();
 state.deepened ??= [];
 delete (state as { produced?: unknown }).produced;
 const shared = state as Shared;
-const { openKeys, seen, shown, renderedBlocks, segments, replies, sources, answers, running } = shared;
+const { openKeys, seen, renderedBlocks, answers, running } = shared;
 const modeOf = (): Mode => shared.mode ?? "dense";
 /** Outside Tern: whether omp lets the reader pick the links the text renderer draws. Tern takes clicks through its plugin. */
 const pickable = () => shared.linkClicks?.() === true;
-/**
- * Set at load when this omp has extension text renderers and link schemes. Picks need 18.17.0: from
- * 18.15.0 omp loads an extension late from its second launch on, and its links stop reaching here.
- */
-let linkApi = false;
 /** One block's text with its ✦ answers spliced in; cached per answer list, which a new answer replaces. */
 const splicedCache = new WeakMap<readonly DeepenAnswer[], { text: string; out: string }>();
 function spliced(id: BlockId, text: string): string {
@@ -252,8 +192,6 @@ function spliced(id: BlockId, text: string): string {
   return out;
 }
 
-const hasMarkup = (content: Content) => content.some(block => block.type === "text" && block.text.includes("{{"));
-
 /**
  * `isPlainReply` for a finished reply. A tool-call step, or a reply cut off by an abort, an error or
  * the token cap, says nothing about whether the model still writes stretches.
@@ -261,40 +199,6 @@ const hasMarkup = (content: Content) => content.some(block => block.type === "te
 function plainVerdict(message: Pick<AssistantMessage, "stopReason" | "content">): boolean | undefined {
   if (message.stopReason !== "stop") return undefined;
   return isPlainReply(message.content.flatMap(block => (block.type === "text" ? [block.text] : [])).join("\n\n"));
-}
-
-/** The whole reply `segment` is part of; `segment` itself when the reply cannot be found. */
-function wholeReply(segment: AssistantMessage): AssistantMessage {
-  if (!replies.has(segment.timestamp)) {
-    for (const entry of shared.branch?.() ?? []) {
-      const message = (entry as { type?: string; message?: AssistantMessage }).message;
-      if (message?.role === "assistant" && hasMarkup(message.content)) replies.set(message.timestamp, message);
-    }
-  }
-  return replies.get(segment.timestamp) ?? segment;
-}
-
-/** `segment` as drawn; `whole` (the reply it belongs to) numbers its blocks, undefined while streaming. */
-function view(segment: AssistantMessage, whole: AssistantMessage | undefined): AssistantMessage {
-  const content = segment.content.map((block, i) => {
-    if (block.type !== "text" || !block.text.includes("{{")) return block;
-    // Where omp routes the links' picks here, the text renderer draws the block as it streams and
-    // after: a streaming draw rewritten here would reach the renderer's final call without markup.
-    if (!CLICKABLE && pickable()) return block;
-    if (whole === undefined) {
-      const parts = parse(block.text);
-      return stretches(parts).length === 0 ? block : { ...block, text: streamingView(parts) };
-    }
-    const found = whole.content.findIndex(b => b.type === "text" && b.text === block.text);
-    const at = found === -1 ? i : found;
-    const id: BlockId = `${segment.timestamp}.${at}`;
-    const parts = parse(spliced(id, block.text));
-    if (stretches(parts).length === 0) return block;
-    if (shared.mode === "off" || !CLICKABLE) return { ...block, text: writeOpen(parts) };
-    return { ...block, text: drawLinks(parts, id, (op, index) => `${HREF}${op}/${segment.timestamp}/${at}/${index}`) };
-  });
-  sources.set(content, segment.content);
-  return { ...segment, content };
 }
 
 /** Block `id` as links: open stretches drawn open, one growing part-way, and ✦ presses as they run. */
@@ -325,10 +229,9 @@ function noteDrawn(timestamp: number): void {
 /**
  * omp's assistant text renderer: short forms while streaming, then links (to cc-stretch.invalid
  * for the Tern plugin, or of the scheme this extension claimed), or long forms with stretches off or
- * where no pick can land. Blocks the patch already drew open have no markup left to find.
+ * where no pick can land.
  */
 const renderText: TextRenderer = ({ message, contentIndex, text, streaming }) => {
-  if (TERN_PATCH) return undefined;
   noteDrawn(message.timestamp);
   if (!text.includes("{{")) return undefined;
   const id: BlockId = `${message.timestamp}.${contentIndex}`;
@@ -341,51 +244,19 @@ const renderText: TextRenderer = ({ message, contentIndex, text, streaming }) =>
   return drawLinks(parts, id, (op, index) => `${prefix}${op}/${message.timestamp}/${contentIndex}/${index}`);
 };
 
-type UpdateContent = AssistantMessageComponent["updateContent"];
-
-/** This import's `updateContent`: draws through this import's `view`, then omp's own method. */
-const wrapper: UpdateContent = function (this: AssistantMessageComponent, message, opts) {
-  const original = shared.original!;
-  // A component redrawing what it was given (omp's retry recovery spreads its last message) draws
-  // from the source again, so the drawn links are never parsed as the reply.
-  const source = sources.get(message.content);
-  const segment = source === undefined ? message : { ...message, content: source };
-  if (!hasMarkup(segment.content)) return original.call(this, segment, opts);
-  noteDrawn(segment.timestamp);
-  if (opts?.transient === true) return original.call(this, view(segment, undefined), opts);
-  const whole = wholeReply(segment);
-  segments.set(this, segment);
-  const entry = shown.get(segment.timestamp);
-  if (entry === undefined) shown.set(segment.timestamp, { message: whole, components: [new WeakRef(this)] });
-  else {
-    entry.message = whole;
-    entry.components = entry.components.filter(ref => ref.deref() !== undefined && ref.deref() !== this);
-    entry.components.push(new WeakRef(this));
-  }
-  return original.call(this, view(segment, whole), opts);
-};
-
-function patch(): void {
-  // A reload imports this file again while the patch stays: hand out this import's bridge and click
-  // reader, and install this import's wrapper, so drawing uses its view and not the previous import's.
+function attach(): void {
+  // A reload imports this file again while the watcher stays: hand out this import's bridge and
+  // click reader, so clicks and the phone reach this import's state, not the previous import's.
   shared.bridge = bridge;
   shared.drain = drainClicks;
-  if (!Component) return;
-  const proto = Component.prototype;
-  if (proto.updateContent === wrapper) return;
-  shared.original ??= proto.updateContent;
-  proto.updateContent = wrapper;
 }
 
-/** Restore omp's method and stop taking clicks; the next session start patches again. */
-function unpatch(): void {
-  if (shared.original && Component) Component.prototype.updateContent = shared.original;
-  shared.original = undefined;
+/** Stop taking clicks; the next session start attaches again. */
+function detach(): void {
   shared.watcher?.close();
   shared.bridge = undefined;
   shared.watcher = undefined;
   shared.growing = undefined;
-  shared.requestRender = undefined;
   shared.linkClicks = undefined;
   shared.rerender = undefined;
   shared.replyDrawn = undefined;
@@ -394,23 +265,7 @@ function unpatch(): void {
 
 function redraw(timestamp: number): void {
   // omp redraws the reply wherever it is drawn: the viewport, the scrollback, or the link browser.
-  if (!TERN_PATCH) {
-    shared.rerender?.(timestamp);
-    return;
-  }
-  const entry = shown.get(timestamp);
-  if (entry === undefined) return;
-  entry.components = entry.components.filter(ref => ref.deref() !== undefined);
-  if (entry.components.length === 0) {
-    shown.delete(timestamp);
-    return;
-  }
-  for (const ref of entry.components) {
-    const component = ref.deref();
-    const segment = component && segments.get(component);
-    if (segment) component.updateContent(segment, { transient: false });
-  }
-  shared.requestRender?.();
+  shared.rerender?.(timestamp);
 }
 
 /**
@@ -420,10 +275,8 @@ function redraw(timestamp: number): void {
 function redrawAll(): void {
   const drawn = new Set<number>();
   shared.drawnNow = drawn;
-  // A block id starts with its reply's timestamp. The text renderer records the replies it drew
-  // with links; the patch, when present, also records those it drew open.
-  const timestamps = new Set(shown.keys());
-  if (!TERN_PATCH) for (const id of renderedBlocks.keys()) timestamps.add(Number.parseInt(id, 10));
+  // A block id starts with its reply's timestamp: the text renderer records the replies it drew.
+  const timestamps = new Set([...renderedBlocks.keys()].map(id => Number.parseInt(id, 10)));
   try {
     for (const timestamp of [...timestamps]) {
       if (!drawn.has(timestamp)) redraw(timestamp);
@@ -435,17 +288,9 @@ function redrawAll(): void {
 
 type Found = { stretch: Stretch; index: number };
 
-/** The text of a block as written: as the text renderer last got it, else from the reply on screen. */
-function blockText(timestamp: number, blockIndex: number): string | undefined {
-  const drawn = renderedBlocks.get(`${timestamp}.${blockIndex}`);
-  if (drawn !== undefined) return drawn;
-  const block = shown.get(timestamp)?.message.content[blockIndex];
-  return block?.type === "text" ? block.text : undefined;
-}
-
 /** The block's stretches, ✦ answers spliced in, as its links number them. */
 function allStretches(timestamp: number, blockIndex: number): Stretch[] {
-  const text = blockText(timestamp, blockIndex);
+  const text = renderedBlocks.get(`${timestamp}.${blockIndex}`);
   return text === undefined ? [] : stretches(parse(spliced(`${timestamp}.${blockIndex}`, text)));
 }
 
@@ -505,7 +350,7 @@ async function deepen(timestamp: number, blockIndex: number, found: Found): Prom
     }, signal);
     // A switch or a /tree move aborted the press; a fork keeps it, and it lands in the forked session.
     if (signal.aborted) return;
-    const text = blockText(timestamp, blockIndex);
+    const text = renderedBlocks.get(id);
     const answer = text === undefined ? undefined : spliceAnswer(text, answers.get(id) ?? [], stretch.key, reply);
     if (answer === undefined) {
       shared.warn?.(`${DEEPEN} The answer came back empty, too long or with broken markup; press again to retry.`);
@@ -683,24 +528,16 @@ function statusText(): string {
   const savedText =
     saved === undefined ? `nothing saved in ${MODE_FILE} (default dense)` : `${saved} (${MODE_FILE})`;
   const pending = saved !== undefined && saved !== modeOf() ? `; switches to ${saved} on the next message` : "";
-  const patched = Component?.prototype.updateContent === wrapper;
-  const drawing =
-    linkApi && !TERN_PATCH
-      ? CLICKABLE
-        ? textRenderersOn()
-          ? "omp's text renderer"
-          : "off: Extension Reply Renderers is off, so replies show as written"
-        : `omp's text renderer${patched ? "" : "; not patched, so with Extension Reply Renderers off replies show as written"}`
-      : patched
-        ? "patched"
-        : "not patched (replies show as omp draws them)";
+  const drawing = textRenderersOn()
+    ? "omp's text renderer"
+    : "off: Extension Reply Renderers is off, so replies show as written";
   const clicks = CLICKABLE
-    ? !TERN_PATCH && !textRenderersOn()
+    ? !textRenderersOn()
       ? `off: ${TERN_HELP}; stretches are not requested`
       : shared.watcher
         ? `on (Tern; needs the omp-stretch Tern plugin; clicks land in ${CLICK_DIR})`
         : `off: click watcher not running on ${CLICK_DIR}`
-    : linkApi && pickable()
+    : pickable()
       ? "on: the link hint key (app.links.hint) tags each stretch to pick, or click one with tui.mouse on"
       : `off: ${PICK_HELP}; stretches drawn open`;
   const update = knownUpdate();
@@ -725,19 +562,15 @@ function pickHint(): string {
 
 /** What makes `cc-stretch:` links pickable in a plain terminal. */
 const PICK_HELP =
-  "needs omp 18.17.0 or newer with Tools → Extensions → Extension Reply Renderers (extensionRenderers.assistantText) on, and the link hint key (app.links.hint) bound or tui.mouse on";
+  "needs Tools → Extensions → Extension Reply Renderers (extensionRenderers.assistantText) on, and the link hint key (app.links.hint) bound or tui.mouse on";
 
-/** What draws stretch links in Tern on an omp without the patch (19.2 and newer). */
-const TERN_HELP = "on omp 19.2 or newer, turn on Tools → Extensions → Extension Reply Renderers (extensionRenderers.assistantText)";
+/** What draws stretch links in Tern. */
+const TERN_HELP = "turn on Tools → Extensions → Extension Reply Renderers (extensionRenderers.assistantText)";
 
 export default function stretch(pi: ExtensionAPI): void {
-  linkApi = typeof pi.registerAssistantTextRenderer === "function" && typeof pi.registerLinkScheme === "function";
-  if (!Component && !linkApi) return;
-  patch();
-  // In Tern with the patch too, where it draws nothing: a text renderer keeps omp loading this file
-  // before the first frame, so a resumed transcript goes through the patch instead of showing raw markup.
-  if (linkApi) pi.registerAssistantTextRenderer(renderText);
-  if (linkApi && !CLICKABLE) {
+  attach();
+  pi.registerAssistantTextRenderer(renderText);
+  if (!CLICKABLE) {
     pi.registerLinkScheme(LINK_SCHEME);
     // Redraws go through the main session's UI, which is also the one a focused subagent's pick gets.
     pi.on("link_activate", ({ url, scheme }) => {
@@ -754,11 +587,11 @@ export default function stretch(pi: ExtensionAPI): void {
   let lastPlain = false;
   const isMainTui = (ctx: { mode: string; agent: { kind: string } }) => ctx.mode === "tui" && ctx.agent.kind === "main";
   /**
-   * Whether the reader can open a stretch: through the Tern plugin on links the patch or omp's text
-   * renderers draw, or by picking the links omp routes here.
+   * Whether the reader can open a stretch: through the Tern plugin on links omp's text renderers
+   * draw, or by picking the links omp routes here.
    */
   const pickableIn = (ctx: ExtensionContext) =>
-    CLICKABLE ? TERN_PATCH || textRenderersOn() : ctx.ui.getLinkClicksAvailable?.() === true;
+    CLICKABLE ? textRenderersOn() : ctx.ui.getLinkClicksAvailable?.() === true;
   const active = (ctx: ExtensionContext) => isMainTui(ctx) && pickableIn(ctx) && shared.mode !== "off";
   /** The last reply the footer hint was decided for, and the hint shown. */
   let hintReply: AssistantMessage | undefined;
@@ -856,11 +689,10 @@ export default function stretch(pi: ExtensionAPI): void {
   });
 
   /**
-   * Follow the main session: its branch for `wholeReply`, its side turn and entries for ✦. Unless
-   * `keepPresses` (a fork, whose transcript stays on screen), presses still running are abandoned.
+   * Follow the main session: its side turn and entries for ✦. Unless `keepPresses` (a fork, whose
+   * transcript stays on screen), presses still running are abandoned.
    */
   const followSession = (ctx: ExtensionContext, keepPresses = false) => {
-    shared.branch = () => ctx.sessionManager.getBranch();
     if (!keepPresses || !shared.presses) {
       shared.presses?.abort();
       shared.presses = new AbortController();
@@ -917,7 +749,7 @@ export default function stretch(pi: ExtensionAPI): void {
   };
 
   pi.on("session_start", (_event, ctx) => {
-    patch();
+    attach();
     if (!isMainTui(ctx)) return;
     followSession(ctx);
     announceUpdate(ctx);
@@ -933,23 +765,14 @@ export default function stretch(pi: ExtensionAPI): void {
       return;
     }
     watchClicks();
-    if (!TERN_PATCH) return;
-    // Borrow the TUI handle from a throwaway widget: a click redraw happens outside any render cycle.
-    ctx.ui.setWidget("omp-stretch", tui => {
-      shared.requestRender = () => tui.requestRender();
-      return { render: () => [] };
-    });
-    ctx.ui.setWidget("omp-stretch", undefined);
   });
   pi.on("session_switch", (event, ctx) => {
-    patch();
+    attach();
     pending = [];
     if (isMainTui(ctx)) followSession(ctx, event.reason === "fork");
     // A fork keeps the transcript on screen, so its replies must stay clickable.
     if (event.reason === "fork") return;
-    shown.clear();
     renderedBlocks.clear();
-    replies.clear();
   });
   // /tree moves to another branch of the same session: its answers and unreported notes differ.
   pi.on("session_tree", (_event, ctx) => {
@@ -958,23 +781,14 @@ export default function stretch(pi: ExtensionAPI): void {
     redrawAll();
   });
   pi.on("session_shutdown", (_event, ctx) => {
-    if (ctx.agent.kind === "main") unpatch();
+    if (ctx.agent.kind === "main") detach();
   });
 
   pi.on("message_end", (event, ctx) => {
-    if (event.message.role !== "assistant") return;
-    if (isMainTui(ctx)) lastPlain = plainVerdict(event.message) ?? lastPlain;
-    syncPickHint(ctx, event.message);
-    if (!hasMarkup(event.message.content)) return;
-    const message = event.message;
-    replies.set(message.timestamp, message);
-    // A segment drawn before the reply ended numbered its blocks on its own: number them in the reply.
-    const entry = shown.get(message.timestamp);
-    if (entry !== undefined && entry.message !== message) {
-      entry.message = message;
-      // omp's text renderer gets each block's index in the whole reply, so only the patch's links change.
-      if (TERN_PATCH) redraw(message.timestamp);
-    }
+    const { message } = event;
+    if (message.role !== "assistant") return;
+    if (isMainTui(ctx)) lastPlain = plainVerdict(message) ?? lastPlain;
+    syncPickHint(ctx, message);
     if (!active(ctx)) return;
     message.content.forEach((block, i) => {
       if (block.type !== "text" || !block.text.includes("{{")) return;

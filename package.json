@@ -25,6 +25,6 @@
 	},
 	"homepage": "https://github.com/materemias/omp-stretch#readme",
 	"engines": {
-		"omp": ">=18.11.0"
+		"omp": ">=19.2.0"
 	}
 }

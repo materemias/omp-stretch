@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Breaking
+
+- Update omp to 19.2.0 or newer before updating omp-stretch.
+
 ## 0.7.2 (2026-11-29)
 
 ### Fixes
