@@ -445,32 +445,45 @@ function linksIn(text: string): RegExpExecArray[] {
 type Atom = string | Stretch;
 type Side = "before" | "between" | "after";
 
-/** The long form at `progress` (0 = anchors only, 1 = all). `draw` writes a nested stretch. */
+/**
+ * The long form at `progress`: 0 shows the short form, 1 the long form. `draw` writes a nested
+ * stretch. Between two of the words both forms share, the short form's own text there stands until
+ * the first word the long form adds there arrives, so a growth starts from the short form even where
+ * the long form dropped or reworded some of its words.
+ */
 export function grow(short: string, long: Segment[], progress: number, draw: (nested: Stretch) => string): string {
   const tokens = tokenize(long);
-  const anchors = anchorsOf(short, tokens);
+  const shortTokens = tokenize([short]);
+  const { anchors, matched } = anchorsOf(shortTokens, tokens);
   const shown = (atoms: Atom[]) => atoms.map(atom => (typeof atom === "string" ? atom : draw(atom))).join("");
 
   let out = "";
   let run: Atom[] = [];
   let hasAnchorBefore = false;
-  const flush = (hasAnchorAfter: boolean) => {
-    if (run.length === 0) return;
+  let shortAt = 0;
+  const flush = (hasAnchorAfter: boolean, shortTo: number) => {
+    const left = shortTokens.slice(shortAt, shortTo).map(token => (token.kind === "nested" ? token.stretch.short : token.text)).join("");
     const side: Side = !hasAnchorBefore ? (hasAnchorAfter ? "before" : "after") : hasAnchorAfter ? "between" : "after";
-    out += shown(reveal(run, side, progress));
+    const shows = reveal(run, side, progress);
+    const hasWords = (atoms: Atom[]) => atoms.some(atom => !isSpaceAtom(atom));
+    // A gap the long form adds no words to drops the short form's text there halfway through.
+    const keepsLeft = left.trim() !== "" && (hasWords(run) ? !hasWords(shows) : progress < 0.5);
+    out += keepsLeft ? left : shown(shows);
     run = [];
   };
 
   tokens.forEach((token, i) => {
     if (anchors.has(i) && token.kind !== "space") {
-      flush(true);
+      const span = matched.get(i);
+      flush(true, span?.[0] ?? shortAt);
+      if (span) shortAt = Math.max(shortAt, span[1] + 1);
       out += token.kind === "nested" ? draw(token.stretch) : token.text;
       hasAnchorBefore = true;
       return;
     }
     run.push(token.kind === "nested" ? token.stretch : token.text);
   });
-  flush(false);
+  flush(false, shortTokens.length);
   return out;
 }
 
@@ -519,15 +532,7 @@ function tokenize(long: Segment[]): Token[] {
 }
 
 /** The short form's words, bare; a link in it reads as its label, as the reader reads it. */
-function wordsOf(short: string): string[] {
-  let text = "";
-  let at = 0;
-  for (const link of linksIn(short)) {
-    text += short.slice(at, link.index) + (link[1] ?? "");
-    at = link.index + link[0].length;
-  }
-  return (text + short.slice(at)).split(/\s+/).map(bare).filter(word => word !== "");
-}
+const wordsOf = (short: string) => wordsIn(tokenize([short])).map(entry => entry.word);
 
 /** The long form's words, bare, each with the token carrying it (a nested stretch carries its short form's, a link its label's). */
 function wordsIn(tokens: Token[]): { token: number; word: string }[] {
@@ -559,15 +564,22 @@ function commonLengths(want: string[], have: string[]): number[][] {
   return lengths;
 }
 
-/** Token indexes of the long form carrying the short form's words, in order (longest common subsequence). */
-function anchorsOf(short: string, tokens: Token[]): Set<number> {
-  const want = wordsOf(short);
+/**
+ * Token indexes of the long form carrying the short form's words, in order (longest common
+ * subsequence), and for each the first and last short-form token whose words it carries.
+ */
+function anchorsOf(shortTokens: Token[], tokens: Token[]): { anchors: Set<number>; matched: Map<number, [number, number]> } {
+  const want = wordsIn(shortTokens);
   const have = wordsIn(tokens);
-  const lengths = commonLengths(want, have.map(entry => entry.word));
+  const lengths = commonLengths(want.map(entry => entry.word), have.map(entry => entry.word));
   const anchors = new Set<number>();
+  const matched = new Map<number, [number, number]>();
   for (let i = 0, j = 0; i < want.length && j < have.length; ) {
-    if (holds(have[j]?.word, want[i])) {
-      anchors.add(have[j]!.token);
+    if (holds(have[j]?.word, want[i]?.word)) {
+      const token = have[j]!.token;
+      const from = want[i]!.token;
+      anchors.add(token);
+      matched.set(token, [matched.get(token)?.[0] ?? from, from]);
       i++;
       j++;
     } else if (lengths[i + 1]![j]! >= lengths[i]![j + 1]!) i++;
@@ -580,7 +592,7 @@ function anchorsOf(short: string, tokens: Token[]): Set<number> {
     if (token.kind === "word" && bare(token.text) === "" && anchors.has(last)) anchors.add(i);
     last = i;
   });
-  return anchors;
+  return { anchors, matched };
 }
 
 /** A word without surrounding punctuation or markdown marks, lowercased, so `cache.` meets `**cache**`. */

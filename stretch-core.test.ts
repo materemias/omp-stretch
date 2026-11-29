@@ -184,6 +184,15 @@ describe("linkedMarkdown", () => {
     expect(at(1)).toBe("The CI build fails often on a stale cache. [«](u/close/0)");
   });
 
+  test("a growth starts at the short form's words even where the long form dropped them", () => {
+    const at = (text: string, key: string, progress: number) =>
+      linkedMarkdown(parse(text), { ...closed, isOpen: () => true, growing: { key, progress } });
+    expect(at("{{Retry it.|Run the job again after the lock clears.}}", "Retry it.", 0)).toBe("Retry it. [«](u/close/0)");
+    expect(at("{{見て|これを見てください}}", "見て", 0)).toBe("見て [«](u/close/0)");
+    expect(at("{{fix the old cache|fix the cache}}", "fix the old cache", 0)).toBe("fix the old cache [«](u/close/0)");
+    expect(at("{{fix the old cache|fix the cache}}", "fix the old cache", 1)).toBe("fix the cache [«](u/close/0)");
+  });
+
   test("a link grows whole, anchored by its label's words", () => {
     const parts = parse("{{The forum says so.|The [forum thread](https://x.io/t/1) says so, per the maintainers.}}");
     const key = "The forum says so.";
