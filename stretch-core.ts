@@ -63,11 +63,13 @@ The reader's screen draws each stretch \`{{short|long}}\` in your reply as its s
 - Write each short form once, inside its stretch: never also write it just before the stretch, not even as a bold lead-in.
 - Keep the structure the reply would have without stretches: separate topics go in their own paragraphs, parallel items in a list, code in code blocks, each paragraph or list item with its own stretches. Never fold a whole reply into one paragraph of stretches.
 - Stretch list items, not whole lists.
+- When a long form is a plan or a series, its short form is that series with each part named in a few words. A count of the parts ("three fixes"), a word for what remains ("the rest", "a few follow-ups") and a sentence that only announces them are not short forms: name each part. Example: "{{Next: key the cache on the lockfile; drop the retry; ship on Friday.|Next: key the CI cache on the lockfile as well as \`package.json\`; drop the retry, which only hides the stale read; and ship on Friday, once CI has passed twice.}}"
 - The long form keeps every word of the short form, in the same order, and grows around them: words added before, between and after the ones the reader already saw. On screen those words stay where they are while the new ones open up around them, so the reader never loses their place. Example: "{{The build fails on a stale cache.|The CI build fails, about one run in five, on a stale dependency cache keyed only by \`package.json\`.}}"
+- To write a long form, copy its short form and add words to the copy; do not write the detail as a new sentence. If the detail needs different words, change the short form until the long form holds every word of it.
 - The long form must read correctly in the short form's place: a phrase stretches into a clause, a sentence into a paragraph, a paragraph into several. A long form may hold blank lines, list items and code blocks wherever the full text needs them.
 - Stretches nest: a long form may hold further stretches, each a further level of depth.
 - The short form is plain inline text on one line, and every stretch writes both forms, \`{{short|long}}\`; never \`{{long}}\` alone. Never put a stretch inside a code span, a code block, a table or a heading.
-- If other instructions require a closing block, such as a status block, make it the reply's last stretch, its short form a one-line gist of the block.
+- If other instructions require a closing block, such as a status block, make it the reply's last stretch: its short form a one-line gist of the block, its long form that exact line followed by the unchanged block.
 - A reply that is already short needs no stretches.
 - A side question wrapped in \`<btw>\` is answered in plain text, without stretches: its view shows markup as written and cannot open it.
 

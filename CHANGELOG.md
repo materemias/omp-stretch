@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Features
+
+- A short form over a plan or a series names each of its parts.
+- A closing block, such as a status block, opens with its one-line gist.
+
+### Fixes
+
+- A growing stretch starts from its short form, even where the long form rewords it.
+- Text after a long form closed as ```` ``` }} ```` on its code block's last line shows as written.
+
 ## 0.8.0 (2026-11-29)
 
 ### Breaking
