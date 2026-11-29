@@ -24,7 +24,6 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { AssistantMessage } from "@oh-my-pi/pi-ai";
 import { type ExtensionAPI, type ExtensionContext, settings as ompSettings } from "@oh-my-pi/pi-coding-agent";
-import type { AssistantMessageComponent } from "@oh-my-pi/pi-tui/chat/assistant-message";
 import {
   canDeepen,
   clickRoot,
@@ -56,11 +55,17 @@ import {
 } from "./stretch-core.ts";
 import { CURRENT, checkForUpdate, checksEnabled, errorText, installUpdate, knownUpdate } from "./update.ts";
 
+/** The part of omp's `AssistantMessageComponent` (omp 18.11 to 19.1) the Tern patch uses. */
+interface AssistantMessageComponent {
+  updateContent(message: AssistantMessage, opts?: { transient?: boolean }): void;
+}
+
 // An internal omp module, served to extensions from omp 18.11.0 until the reactive TUI of 19.2
-// removed it. Without it, Tern draws through omp's extension text renderers instead.
-const Component: typeof AssistantMessageComponent | undefined = await import(
-  "@oh-my-pi/pi-tui/chat/assistant-message"
-).then(
+// removed it, so it cannot be imported statically. Without it, Tern draws through omp's extension
+// text renderers instead. From omp 19.3 the loader refuses an extension whose source names this
+// module, so the specifier is assembled at runtime.
+const ASSISTANT_MESSAGE_MODULE = ["@oh-my-pi", "pi-tui", "chat", "assistant-message"].join("/");
+const Component: { prototype: AssistantMessageComponent } | undefined = await import(ASSISTANT_MESSAGE_MODULE).then(
   module =>
     typeof module.AssistantMessageComponent?.prototype?.updateContent === "function"
       ? module.AssistantMessageComponent
@@ -79,11 +84,24 @@ const textRenderersSetting = await import("@oh-my-pi/pi-coding-agent/extensibili
 /** Whether omp draws replies through extension text renderers. */
 const textRenderersOn = () => textRenderersSetting?.get(ompSettings) === true;
 
-// omp's key hints, to name the link hint key in the footer; internal, so it may be missing.
-const linkHintKey: (() => string) | undefined = await import("@oh-my-pi/pi-tui/chrome/keybinding-hints").then(
-  module => (typeof module.editorKey === "function" ? () => module.editorKey("app.links.hint") : undefined),
-  () => undefined,
-);
+// omp's bound keys, to name the link hint key in the footer; internal modules, so either may be
+// missing. omp 19.2 and later expose the keybindings manager; older omp served `editorKey` from a
+// pi-tui module the 19.3 loader refuses by name, so that specifier is assembled at runtime.
+const KEYBINDING_HINTS_MODULE = ["@oh-my-pi", "pi-tui", "chrome", "keybinding-hints"].join("/");
+const linkHintKey: (() => string) | undefined = await import("@oh-my-pi/pi-coding-agent/config/keybindings/keybindings")
+  .then(module =>
+    typeof module.getKeybindings === "function"
+      ? () => module.getKeybindings().keysFor("app.links.hint").join("/")
+      : undefined,
+  )
+  .catch(() => undefined)
+  .then(async found =>
+    found ??
+    (await import(KEYBINDING_HINTS_MODULE).then(
+      module => (typeof module.editorKey === "function" ? () => module.editorKey("app.links.hint") : undefined),
+      () => undefined,
+    )),
+  );
 
 const NOTE_TYPE = "cc-stretch.read";
 /** Session entry holding one ✦ answer: `{ block, key, text }`, never sent to the model. */

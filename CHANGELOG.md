@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixes
+
+- omp-stretch loads on omp 19.3.
+- The footer names the bound link hint key on omp 19.2 and newer.
+
 ## 0.7.1 (2026-11-26)
 
 ### Fixes
