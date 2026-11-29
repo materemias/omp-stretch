@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.2 (2026-11-29)
+
 ### Fixes
 
 - omp-stretch loads on omp 19.3.
