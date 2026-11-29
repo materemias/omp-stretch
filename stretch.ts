@@ -24,7 +24,6 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { AssistantMessage } from "@oh-my-pi/pi-ai";
 import { type ExtensionAPI, type ExtensionContext, settings as ompSettings } from "@oh-my-pi/pi-coding-agent";
-import type { AssistantMessageComponent } from "@oh-my-pi/pi-tui/chat/assistant-message";
 import {
   canDeepen,
   clickRoot,
@@ -54,36 +53,50 @@ import {
   withAnswers,
   writeOpen,
 } from "./stretch-core.ts";
+import type { AssistantMessageComponent, AssistantMessageComponentCtor } from "./stretch-legacy.ts";
 import { CURRENT, checkForUpdate, checksEnabled, errorText, installUpdate, knownUpdate } from "./update.ts";
+
+// Why the probes for the modules omp removed live in `stretch-legacy.ts`: omp 19.2 refuses to load
+// an extension whose SOURCE names a removed module, and it checks the entry file — a literal
+// specifier anywhere in this file fails the load before any try/catch runs. The legacy file keeps
+// those literals, imported dynamically so the check does not follow them.
+const legacy = await (async () => {
+  try {
+    return await import("./stretch-legacy.ts");
+  } catch {
+    return undefined;
+  }
+})();
 
 // An internal omp module, served to extensions from omp 18.11.0 until the reactive TUI of 19.2
 // removed it. Without it, Tern draws through omp's extension text renderers instead.
-const Component: typeof AssistantMessageComponent | undefined = await import(
-  "@oh-my-pi/pi-tui/chat/assistant-message"
-).then(
-  module =>
-    typeof module.AssistantMessageComponent?.prototype?.updateContent === "function"
-      ? module.AssistantMessageComponent
-      : undefined,
-  () => undefined,
-);
+const Component: AssistantMessageComponentCtor | undefined = legacy
+  ? await legacy.loadAssistantMessageComponent()
+  : undefined;
 
 // omp's handle on `extensionRenderers.assistantText`, internal like the module above (from omp
 // 18.17.0): omp calls extension text renderers only while it is on, and this is the value it reads.
-const textRenderersSetting = await import("@oh-my-pi/pi-coding-agent/extensibility/settings").then(
-  module =>
-    typeof module.cfgExtensionAssistantTextRenderers?.get === "function" ? module.cfgExtensionAssistantTextRenderers : undefined,
-  () => undefined,
-);
+//
+// Why this one stays a literal in THIS file: the module still exists, so the load-time check does
+// not mind, and omp resolves internal modules from a static specifier table — an assembled
+// specifier resolves to nothing, which made the setting read as off forever.
+const textRenderersSetting = await (async () => {
+  try {
+    const module = await import("@oh-my-pi/pi-coding-agent/extensibility/settings");
+    return typeof module.cfgExtensionAssistantTextRenderers?.get === "function"
+      ? module.cfgExtensionAssistantTextRenderers
+      : undefined;
+  } catch {
+    return undefined;
+  }
+})();
 
 /** Whether omp draws replies through extension text renderers. */
 const textRenderersOn = () => textRenderersSetting?.get(ompSettings) === true;
 
-// omp's key hints, to name the link hint key in the footer; internal, so it may be missing.
-const linkHintKey: (() => string) | undefined = await import("@oh-my-pi/pi-tui/chrome/keybinding-hints").then(
-  module => (typeof module.editorKey === "function" ? () => module.editorKey("app.links.hint") : undefined),
-  () => undefined,
-);
+// omp's key hints, to name the link hint key in the footer; internal, and gone from 19.2 as well.
+// Probed from the legacy module for the same reason as the component above.
+const linkHintKey: (() => string) | undefined = legacy ? await legacy.loadLinkHintKey() : undefined;
 
 const NOTE_TYPE = "cc-stretch.read";
 /** Session entry holding one ✦ answer: `{ block, key, text }`, never sent to the model. */

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Fixes
+
+- Load on omp 19.2.1: the loader refuses an extension whose source names the removed
+  `@oh-my-pi/pi-tui/chat/assistant-message` (the type-only import counts), and the key-hints module
+  is gone too. Both probes now live in `stretch-legacy.ts`, imported dynamically, so the loader's
+  check on the entry file does not see them and the legacy patch path survives on omp up to 19.1.
+- `/stretch status` no longer reports Extension Reply Renderers as off while it is on: omp resolves
+  internal modules from a static specifier table, so the settings handle has to be imported by its
+  literal specifier.
+
 ## 0.7.1 (2026-11-26)
 
 ### Fixes
