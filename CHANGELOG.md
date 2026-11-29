@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.9.0 (2026-11-29)
+
 ### Features
 
 - A short form over a plan or a series names each of its parts.
