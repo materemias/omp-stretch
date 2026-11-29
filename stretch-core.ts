@@ -155,7 +155,8 @@ export function parse(text: string): Segment[] {
     const frame = stack.at(-1);
     const isInShort = frame !== undefined && frame.stretch.long === undefined;
 
-    const fenceStop = i === 0 || text[i - 1] === "\n" ? fenceEnd(text, i) : undefined;
+    const isInLong = frame !== undefined && frame.stretch.long !== undefined;
+    const fenceStop = i === 0 || text[i - 1] === "\n" ? fenceEnd(text, i, isInLong) : undefined;
     if (fenceStop !== undefined) {
       write(text.slice(i, fenceStop));
       i = fenceStop;
@@ -335,20 +336,29 @@ function keyOf(short: string, parent: Frame | undefined, rootSiblings: Set<strin
   return parent ? `${parent.stretch.key}${KEY_SEPARATOR}${own}` : own;
 }
 
-/** Where a fenced code block opening at `start` ends (past its closing line), or undefined when no fence opens there. */
-function fenceEnd(text: string, start: number): number | undefined {
+/**
+ * Where a fenced code block opening at `start` ends: past its closing line, or, inside a long form
+ * (`isInLong`), where the braces after its closing fence begin (```}}), so they close the stretches
+ * around the block. Undefined when no fence opens there.
+ */
+function fenceEnd(text: string, start: number, isInLong: boolean): number | undefined {
   const lineEnd = (from: number) => {
     const end = text.indexOf("\n", from);
     return end === -1 ? text.length : end;
   };
   const opening = /^[ \t]*(`{3,}|~{3,})/.exec(text.slice(start, lineEnd(start)))?.[1];
   if (opening === undefined) return undefined;
+  const closes = (line: string) => {
+    const trimmed = line.trim();
+    return trimmed.startsWith(opening) && trimmed === opening.charAt(0).repeat(trimmed.length);
+  };
   for (let at = lineEnd(start) + 1; at < text.length; at = lineEnd(at) + 1) {
-    // A long form may close right after its fence (```}} and on): those braces stay outside the code.
-    const close = /^([ \t]*)(`+|~+)(?:(\}\}).*|[ \t]*)$/.exec(text.slice(at, lineEnd(at)));
-    if (close && close[2]!.length >= opening.length && close[2]![0] === opening[0]) {
-      return close[3] ? at + close[1]!.length + close[2]!.length : Math.min(lineEnd(at) + 1, text.length);
-    }
+    const line = text.slice(at, lineEnd(at));
+    if (closes(line)) return Math.min(lineEnd(at) + 1, text.length);
+    if (!isInLong) continue;
+    // The braces may follow the fence after spaces, and the text after them goes on outside the code.
+    const braces = line.indexOf("}}");
+    if (braces !== -1 && closes(line.slice(0, braces))) return at + braces;
   }
   return text.length;
 }

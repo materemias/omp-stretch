@@ -28,6 +28,14 @@ describe("parse", () => {
     expect(writeOpen(parts)).toBe("Run:\n```sh\nmake\n```\n after");
   });
 
+  test("only inside a long form do braces after a closing fence close it, spaces before them allowed", () => {
+    const shorts = (text: string) => stretches(parse(text)).map(s => s.short);
+    expect(shorts("{{Run.|Run:\n```\nmake\n``` }}\nthen {{c|d}}")).toEqual(["Run.", "c"]);
+    expect(shorts("{{a|{{b|see\n~~~~\ncode\n~~~~ }} }}\nthen {{c|d}}")).toEqual(["a", "b", "c"]);
+    // Outside a stretch, ```}} does not close the block: the rest of the reply stays code.
+    expect(shorts("```\ncode\n```}}\n{{a|b}}")).toEqual([]);
+  });
+
   test("keys stay unique: a written `a~2` and a separator inside a short form", () => {
     expect(stretches(parse("{{a|a 1}} {{a|a 2}} {{a~2|a~2 3}}")).map(s => s.key)).toEqual(["a", "a~2", "a~2~2"]);
     expect(stretches(parse("{{a › b|x}} {{a|{{b|y}}}}")).map(s => s.key)).toEqual(["a > b", "a", "a › b"]);
