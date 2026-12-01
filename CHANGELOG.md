@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.9.2 (2026-12-01)
+
 ### Features
 
 - Tern's palette command **Update omp stretch** installs the latest Tern plugin.
