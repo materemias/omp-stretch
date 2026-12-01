@@ -65,9 +65,24 @@ tern.route.link(function(link: LinkRequest, cx: WindowCx): RouteDecision?
 		return nil
 	end
 	-- The window's machine is not the omp process's when the clicked pane lives on a remote host; the
-	-- host half's `click` block, opened there, writes the file instead (host.luau).
+	-- host half's `click` block, opened there, writes the file instead (host.luau). A `block` decision
+	-- opens it in a split beside the clicked pane, which flashes open and shut on every click, so it
+	-- opens in an unfocused tab of the current session (the clicked pane's) and is parked at once.
+	-- Where that host lacks the block, or the tab doesn't open, the `block` decision runs after all:
+	-- Tern then toasts which host lacks it, and the click still goes through when only the tab failed.
 	if cx.hosts:current().kind == "remote" then
-		return { block = "omp-stretch.click", args = { pid, action } }
+		local launch = { block = "omp-stretch.click", args = { pid, action } }
+		for _, info in cx.session:block_types() do
+			if info.kind == launch.block then
+				local pane = cx.layout:new_tab(launch, { focus = false })
+				if pane then
+					cx.layout:park(pane)
+					return { handled = true }
+				end
+				break
+			end
+		end
+		return launch
 	end
 	-- Same folder as clickRoot in stretch-core.ts (which says why) and host.luau: keep all three in lockstep.
 	local root = "/tmp/omp-stretch-" .. (tern.getenv("USER") or "")

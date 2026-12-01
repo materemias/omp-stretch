@@ -6,6 +6,10 @@
 
 - `/stretch` alone opens a menu of the modes and the update, under what's in effect.
 
+### Fixes
+
+- Opening a stretch in a remote host's pane in Tern leaves the layout as it is.
+
 ## 0.9.0 (2026-11-29)
 
 ### Features
