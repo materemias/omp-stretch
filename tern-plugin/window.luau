@@ -6,6 +6,8 @@
 --
 -- URL: https://cc-stretch.invalid/<pid>/<open|close>/<timestamp>/<block>/<index>
 
+local release = require("./release")
+
 local seq = 0
 
 -- Stretch links read as quiet, muted blue text: no underline, so real links keep theirs and stand
@@ -71,7 +73,7 @@ tern.route.link(function(link: LinkRequest, cx: WindowCx): RouteDecision?
 	-- Where that host lacks the block, or the tab doesn't open, the `block` decision runs after all:
 	-- Tern then toasts which host lacks it, and the click still goes through when only the tab failed.
 	if cx.hosts:current().kind == "remote" then
-		local launch = { block = "omp-stretch.click", args = { pid, action } }
+		local launch = { block = "omp-stretch.click", args = { pid, action, release.current } }
 		for _, info in cx.session:block_types() do
 			if info.kind == launch.block then
 				local pane = cx.layout:new_tab(launch, { focus = false })
@@ -101,37 +103,17 @@ tern.route.link(function(link: LinkRequest, cx: WindowCx): RouteDecision?
 	return { handled = true }
 end)
 
--- Update check, only for a copy installed with `tern plugin install` (a window-only machine): a
--- plugin linked from an omp install has stretch.ts beside its folder, and omp's `/stretch update`
--- relinks it. At most once a day, across windows, ask GitHub for the latest release, and toast a
--- newer one once per version.
-local INSTALL = "tern plugin install github.com/materemias/omp-stretch/tern-plugin --force"
+-- Updates, only for a copy installed with `tern plugin install` (a window-only machine): a plugin
+-- linked from an omp install has stretch.ts beside its folder, and omp's `/stretch update` relinks
+-- it. At most once a day, across windows, ask GitHub for the latest release, and toast a newer one
+-- once per version; the palette's "Update omp stretch" installs it, except on iOS, where plugins
+-- come from the Files app and nothing runs a process.
 local DAY_S = 24 * 60 * 60
-
-local function parseVersion(text: string): { number }?
-	local a, b, c = string.match(text, "^v?(%d+)%.(%d+)%.(%d+)$")
-	if a == nil then
-		return nil
-	end
-	return { tonumber(a) :: number, tonumber(b) :: number, tonumber(c) :: number }
-end
-
-local function isNewer(a: string, b: string): boolean
-	local x, y = parseVersion(a), parseVersion(b)
-	if x == nil or y == nil then
-		return false
-	end
-	for i = 1, 3 do
-		if x[i] ~= y[i] then
-			return x[i] > y[i]
-		end
-	end
-	return false
-end
+local UPDATE_TITLE = "Update omp stretch"
+local CAN_INSTALL = tern.runtime.os ~= "ios"
 
 local function checkForUpdate()
-	local ok, manifest = pcall(tern.fs.read, tern.plugin.dir .. "/plugin.toml")
-	local current = ok and string.match(manifest, '\nversion = "([^"]+)"') or nil
+	local current = release.current
 	if current == nil then
 		return
 	end
@@ -154,12 +136,29 @@ local function checkForUpdate()
 			return
 		end
 		local latest = string.gsub(tag, "^v", "")
-		if not isNewer(latest, current) or tern.kv.get("updateNotified") == latest then
+		if not release.isNewer(latest, current) or tern.kv.get("updateNotified") == latest then
 			return
 		end
 		tern.kv.set("updateNotified", latest)
-		cx:toast("info", `omp-stretch {latest} is out (you have {current})`, `Update: {INSTALL}`)
+		local how = if CAN_INSTALL then `Update: “{UPDATE_TITLE}” in the palette` else "Update it in Tern's plugins folder"
+		cx:toast("info", `omp-stretch {latest} is out (you have {current})`, how)
 	end)
+end
+
+--- The `tern` CLI: a window started from the desktop may lack it on its PATH, so where Tern installs it
+--- comes first.
+local function ternExe(): string
+	local home = tern.getenv("HOME") or ""
+	for _, path in {
+		home .. "/.local/bin/tern",
+		"/Applications/Tern.app/Contents/MacOS/tern",
+		home .. "/Applications/Tern.app/Contents/MacOS/tern",
+	} do
+		if tern.fs.exists(path) then
+			return path
+		end
+	end
+	return "tern"
 end
 
 if not tern.fs.exists(tern.plugin.dir .. "/../stretch.ts") then
@@ -172,4 +171,42 @@ if not tern.fs.exists(tern.plugin.dir .. "/../stretch.ts") then
 		end)
 	end
 	schedule(10000)
+
+	-- However this copy was updated (the palette command below, an install by hand), the first window
+	-- to load the new release on this machine says so.
+	local current = release.current
+	local loaded = tern.kv.get("loadedVersion")
+	if current and loaded ~= current then
+		tern.kv.set("loadedVersion", current)
+		if type(loaded) == "string" then
+			tern.timer(0, function(cx: WindowCx?)
+				if cx then
+					cx:toast("success", `omp-stretch updated to {current}`, `It was {loaded}.`)
+				end
+			end)
+		end
+	end
+
+	if CAN_INSTALL then
+		tern.command({
+			id = "update",
+			title = UPDATE_TITLE,
+			run = function(cx: WindowCx)
+				cx:toast("info", "Updating omp-stretch…", "A newer release says so once it loads")
+				-- A successful install reloads this plugin, whose next VM reports it (above); this callback
+				-- only hears of a failure, when the old VM is still there.
+				tern.process.run({ ternExe(), "plugin", "install", release.SOURCE, "--force" }, { timeout_ms = 120000 }, function(result: ProcessResult, done: WindowCx?)
+					if done == nil or result.status == 0 then
+						return
+					end
+					local why = if result.timed_out
+						then "Timed out after 2 minutes"
+						else string.match(result.stderr, "([^\n]+)\n*$")
+							or string.match(result.stdout, "([^\n]+)\n*$")
+							or `exit {result.status}`
+					done:toast("error", "Updating omp-stretch failed", why)
+				end)
+			end,
+		})
+	end
 end

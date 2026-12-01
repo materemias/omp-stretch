@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Features
+
+- Tern's palette command **Update omp stretch** installs the latest Tern plugin.
+- A toast says when the window's Tern plugin and a remote host's differ, and which to update.
+
 ## 0.9.1 (2026-12-01)
 
 ### Features

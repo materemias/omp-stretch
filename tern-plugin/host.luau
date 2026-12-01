@@ -3,9 +3,40 @@
 -- this machine, then ends. window.luau opens it on the clicked pane's host when that host is remote,
 -- since only the daemon there can reach the omp process's runtime folder.
 --
--- Args: <pid>, <action> (the URL path after the pid; see window.luau).
+-- Args: <pid>, <action> (the URL path after the pid; see window.luau), and the window half's release
+-- (absent from 0.9.1 and older windows).
+
+local release = require("./release")
 
 local seq = 0
+
+--- Tells the clicking window, once per pair of releases, when its omp-stretch and this host's differ.
+local function compareReleases(cx: BlockCx, window: string?)
+	local host = release.current
+	if host == nil or window == host then
+		return
+	end
+	local notified = `mismatchNotified:{window or "old"}/{host}`
+	if tern.kv.get(notified) then
+		return
+	end
+	-- A toast cuts its second line at about 80 characters, so the advice stays short.
+	local advice
+	if window == nil then
+		advice = "Update the window's Tern plugin: github.com/materemias/omp-stretch#updates"
+	elseif release.isNewer(host, window) then
+		advice = "Update the window: palette › Update omp stretch, or /stretch update"
+	elseif not release.isNewer(window, host) then
+		return
+	elseif tern.fs.exists(tern.plugin.dir .. "/../stretch.ts") then
+		-- Linked from omp's install, which `/stretch update` relinks.
+		advice = "Update the host: /stretch update in omp there, then restart omp"
+	else
+		advice = "Update the host's Tern plugin: github.com/materemias/omp-stretch#updates"
+	end
+	cx:toast("info", `omp-stretch differs: this window {window or "0.9.1 or older"}, the remote host {host}`, advice)
+	tern.kv.set(notified, true)
+end
 
 local function deliver(pid: string?, action: string?)
 	if not (pid and action and string.match(pid, "^%d+$")) then
@@ -34,6 +65,10 @@ tern.block.define("click", {
 		local ok, err = pcall(deliver, args[1], args[2])
 		if not ok then
 			tern.log.warn(`click not delivered: {err}`)
+		end
+		ok, err = pcall(compareReleases, cx, args[3])
+		if not ok then
+			tern.log.warn(`release check failed: {err}`)
 		end
 		cx:exit(0)
 		return {}
