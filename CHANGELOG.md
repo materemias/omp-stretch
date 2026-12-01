@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Features
+
+- `/stretch` alone opens a menu of the modes and the update, under what's in effect.
+
 ## 0.9.0 (2026-11-29)
 
 ### Features

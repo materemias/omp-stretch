@@ -523,7 +523,7 @@ const MODE_CHOICES: { value: Mode; description: string }[] = [
 const isMode = (value: unknown): value is Mode => MODE_CHOICES.some(choice => choice.value === value);
 
 /** What `/stretch status` reports: this process's mode, the saved one, and what actually draws and clicks. */
-function statusText(): string {
+function statusText(update = knownUpdate()): string {
   const saved = readSavedMode();
   const savedText =
     saved === undefined ? `nothing saved in ${MODE_FILE} (default dense)` : `${saved} (${MODE_FILE})`;
@@ -540,7 +540,6 @@ function statusText(): string {
     : pickable()
       ? "on: the link hint key (app.links.hint) tags each stretch to pick, or click one with tui.mouse on"
       : `off: ${PICK_HELP}; stretches drawn open`;
-  const update = knownUpdate();
   return [
     `Stretchtext in this omp: ${modeOf()}${pending}`,
     `Saved for every session: ${savedText}`,
@@ -643,8 +642,60 @@ export default function stretch(pi: ExtensionAPI): void {
       .catch(() => undefined);
   };
 
+  /** Save `mode` for every process and switch this one; a failed save keeps the current mode. */
+  const chooseMode = (mode: Mode, ctx: ExtensionContext) => {
+    // Saved first: the next prompt syncs every process to the saved mode, this one included.
+    try {
+      saveMode(mode);
+    } catch (error) {
+      ctx.ui.notify(`Stretchtext stays ${modeOf()}: saving ${mode} failed: ${String(error)}`, "warning");
+      return;
+    }
+    applyMode(mode);
+    announceMode(ctx);
+  };
+
+  const announceMode = (ctx: ExtensionContext) => {
+    const where = pickableIn(ctx) ? "" : " (here stretches are never requested: see /stretch status)";
+    ctx.ui.notify(`Stretchtext is ${modeOf()} for every omp session${where}.`, "info");
+  };
+
+  const runUpdate = async (ctx: ExtensionContext) => {
+    ctx.ui.notify("Updating omp-stretch…", "info");
+    try {
+      ctx.ui.notify(await installUpdate((command, argv) => pi.exec(command, argv, { timeout: 120_000 })), "info");
+    } catch (error) {
+      ctx.ui.notify(`omp-stretch update failed: ${errorText(error)}`, "warning");
+    }
+  };
+
+  /** `/stretch` alone: the status above a list of the modes, the current one selected, and the update. */
+  const openMenu = async (ctx: ExtensionContext) => {
+    // The saved mode, not this process's: Enter on the preselected row must not revert another session's pick.
+    const current = readSavedMode() ?? modeOf();
+    const update = knownUpdate();
+    const items = [
+      ...MODE_CHOICES.map(choice => ({
+        label: choice.value === current ? `${choice.value} (current)` : choice.value,
+        description: choice.description,
+        run: () => chooseMode(choice.value, ctx),
+      })),
+      {
+        label: update ? `Update to ${update}` : "Update",
+        description: update ? `You have ${CURRENT}; restart omp after it installs` : "Install the latest omp-stretch release",
+        run: () => runUpdate(ctx),
+      },
+    ];
+    const picked = await ctx.ui.select(
+      statusText(update),
+      items.map(({ label, description }) => ({ label, description })),
+      { initialIndex: MODE_CHOICES.findIndex(choice => choice.value === current) },
+    );
+    await items.find(item => item.label === picked)?.run();
+  };
+
   pi.registerCommand("stretch", {
-    description: "Stretchtext replies for every omp session: /stretch dense | light | section | off | status | update",
+    description: "Stretchtext replies for every omp session: a menu, or /stretch dense | light | section | off | status | update",
     getArgumentCompletions: prefix => {
       const typed = prefix.trim().toLowerCase();
       const modes = MODE_CHOICES.filter(choice => choice.value.startsWith(typed)).map(choice => ({
@@ -659,32 +710,12 @@ export default function stretch(pi: ExtensionAPI): void {
     },
     handler: async (args, ctx) => {
       const arg = args.trim().toLowerCase();
-      if (isMode(arg)) {
-        // Saved first: the next prompt syncs every process to the saved mode, this one included.
-        try {
-          saveMode(arg);
-        } catch (error) {
-          ctx.ui.notify(`Stretchtext stays ${modeOf()}: saving ${arg} failed: ${String(error)}`, "warning");
-          return;
-        }
-        applyMode(arg);
-      } else if (arg === "status") {
-        ctx.ui.notify(statusText(), "info");
-        return;
-      } else if (arg === "update") {
-        ctx.ui.notify("Updating omp-stretch…", "info");
-        try {
-          ctx.ui.notify(await installUpdate((command, argv) => pi.exec(command, argv, { timeout: 120_000 })), "info");
-        } catch (error) {
-          ctx.ui.notify(`omp-stretch update failed: ${errorText(error)}`, "warning");
-        }
-        return;
-      } else if (arg !== "") {
-        ctx.ui.notify("Usage: /stretch dense | light | section | off | status | update", "warning");
-        return;
-      }
-      const where = pickableIn(ctx) ? "" : " (here stretches are never requested: see /stretch status)";
-      ctx.ui.notify(`Stretchtext is ${modeOf()} for every omp session${where}.`, "info");
+      if (isMode(arg)) chooseMode(arg, ctx);
+      else if (arg === "status") ctx.ui.notify(statusText(), "info");
+      else if (arg === "update") await runUpdate(ctx);
+      else if (arg !== "") ctx.ui.notify("Usage: /stretch [dense | light | section | off | status | update]", "warning");
+      else if (ctx.hasUI) await openMenu(ctx);
+      else announceMode(ctx);
     },
   });
 

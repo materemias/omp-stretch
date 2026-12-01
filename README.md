@@ -68,7 +68,7 @@ Set `OMP_STRETCH_UPDATE_CHECK=0` in omp's environment to turn the omp check off.
 
 ## Modes
 
-`/stretch <mode>` sets how much of each reply stays in view. The choice applies to every omp session; `/stretch status` shows what's in effect.
+`/stretch` alone opens a menu: what's in effect on top, the modes below with the current one marked, and the update. `/stretch <mode>` sets the mode directly. The choice applies to every omp session; `/stretch status` shows what's in effect.
 
 | Mode | In view |
 | --- | --- |
