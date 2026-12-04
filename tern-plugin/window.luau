@@ -13,9 +13,12 @@ local seq = 0
 -- Stretch links read as quiet, muted blue text: no underline, so real links keep theirs and stand
 -- apart; a dotted underline shows on hover. « after an open one gets none. Tern's CSS engine has no
 -- dotted text-decoration, so the dots are a bottom border, transparent until hover so the row never
--- moves. Tern underlines reply links per layout (reader: an inset box-shadow; console:
--- text-decoration), so each layout's rule, hover included, is overridden by a selector at least as
--- specific.
+-- moves.
+--
+-- Tern underlines reply links three ways: console with text-decoration, reader with an inset
+-- box-shadow on hover, and the phone layout's reader with a linear-gradient background image (a
+-- rule nested under `html.tn-phone`, specificity (0,7,2)). The last rule clears all three on every
+-- stretch link, hover included, with a selector per layout more specific than Tern's.
 --
 -- The color is omp's `mdExtensionLink`: the theme's value where Tern exposes it, else omp's derived
 -- default, 45% `mdLink` and 55% `text` mixed in sRGB, so a stretch has one color in Tern and in a
@@ -26,37 +29,30 @@ tern.css(
 .md a[href*="cc-stretch.invalid/"][href*="/open/"],
 .sf-chat-console .sf-md .md a[href*="cc-stretch.invalid/"][href*="/open/"],
 .sf-chat-reader [data-role^='omp.assistant'] > .sf-md .md a[href*="cc-stretch.invalid/"][href*="/open/"] {
-	box-shadow: none;
-	text-decoration: none;
 	border-bottom: 1.5px dotted transparent;
 	color: var(--omp-mdExtensionLink, color-mix(in srgb, var(--omp-mdLink, var(--accent-ink)) 45%, var(--omp-text, var(--tv-fg, var(--t1)))));
 }
 .md a[href*="cc-stretch.invalid/"][href*="/open/"]:hover,
 .sf-chat-console .sf-md .md a[href*="cc-stretch.invalid/"][href*="/open/"]:hover,
 .sf-chat-reader [data-role^='omp.assistant'] > .sf-md .md a[href*="cc-stretch.invalid/"][href*="/open/"]:hover {
-	box-shadow: none;
-	text-decoration: none;
 	border-bottom: 1.5px dotted rgb(from var(--accent) r g b/70%);
 }
-.md a[href*="cc-stretch.invalid/"][href*="/close/"],
-.sf-chat-console .sf-md .md a[href*="cc-stretch.invalid/"][href*="/close/"],
-.sf-chat-reader [data-role^='omp.assistant'] > .sf-md .md a[href*="cc-stretch.invalid/"][href*="/close/"],
-.md a[href*="cc-stretch.invalid/"][href*="/close/"]:hover,
-.sf-chat-console .sf-md .md a[href*="cc-stretch.invalid/"][href*="/close/"]:hover,
-.sf-chat-reader [data-role^='omp.assistant'] > .sf-md .md a[href*="cc-stretch.invalid/"][href*="/close/"]:hover {
-	box-shadow: none;
-	text-decoration: none;
+.md a[href*="cc-stretch.invalid/"][href*="/close/"] {
 	opacity: 0.75;
 }
-.md a[href*="cc-stretch.invalid/"][href*="/deepen/"],
-.sf-chat-console .sf-md .md a[href*="cc-stretch.invalid/"][href*="/deepen/"],
-.sf-chat-reader [data-role^='omp.assistant'] > .sf-md .md a[href*="cc-stretch.invalid/"][href*="/deepen/"],
-.md a[href*="cc-stretch.invalid/"][href*="/deepen/"]:hover,
-.sf-chat-console .sf-md .md a[href*="cc-stretch.invalid/"][href*="/deepen/"]:hover,
-.sf-chat-reader [data-role^='omp.assistant'] > .sf-md .md a[href*="cc-stretch.invalid/"][href*="/deepen/"]:hover {
+.md a[href*="cc-stretch.invalid/"][href*="/deepen/"] {
+	font-weight: bold;
+}
+.md a[href*="cc-stretch.invalid/"],
+.md a[href*="cc-stretch.invalid/"]:hover,
+.sf-chat-console .sf-md .md a[href*="cc-stretch.invalid/"],
+.sf-chat-console .sf-md .md a[href*="cc-stretch.invalid/"]:hover,
+.sf-chat-reader [data-role^='omp.assistant'] > .sf-md .md a[href*="cc-stretch.invalid/"],
+.sf-chat-reader [data-role^='omp.assistant'] > .sf-md .md a[href*="cc-stretch.invalid/"]:hover,
+html.tn-phone .sf-region.sf-main.sf-chat-reader [data-role^='omp.assistant'] > .sf-md .md a[href*="cc-stretch.invalid/"] {
 	box-shadow: none;
 	text-decoration: none;
-	font-weight: bold;
+	background-image: none;
 }
 ]]
 )

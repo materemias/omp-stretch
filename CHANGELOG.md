@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixes
+
+- In Tern on a phone, stretch links show without an underline.
+
 ## 0.9.2 (2026-12-01)
 
 ### Features
