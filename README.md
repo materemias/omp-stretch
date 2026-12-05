@@ -97,7 +97,7 @@ Each of these runs fine on its own, and none needs setup for the others.
 
 - **[tern-awui](https://github.com/materemias/tern-awui)**, the phone and browser companion for omp in Tern, shows the same stretches as links. Open one on the phone and it opens in the Tern pane too, and the reverse; ✦ works from the phone as well, with the pane's model. The model's read note counts what you opened on either side. tern-awui draws them with this repo's parser, imported as `omp-stretch/stretch-core`, so both sides name each stretch alike.
 - **[omp-compact](https://github.com/arksdev/omp-compact)** folds omp's tool log to one line per action. With the reply opening at its gist too, a long run reads in a few lines.
-- **[CodexBar AgentView](https://github.com/materemias/codexbar-agentview)**, a Tern dashboard of your agent sessions, shows a reply's gist in its session previews instead of the raw `{{short|long}}` markup.
+- **[Sterna](https://github.com/materemias/sterna)** (formerly CodexBar AgentView), a Tern dashboard of your agent sessions, shows a reply's gist in its session previews instead of the raw `{{short|long}}` markup.
 
 ## Limits
 
