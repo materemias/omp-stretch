@@ -392,14 +392,15 @@ function setOpen(timestamp: number, blockIndex: number, key: string, isOpen: boo
   if (open.has(key)) return;
   open.add(key);
   seen.add(`${id}\0${key}`);
+  const motion = readSaved().motion ?? "grow";
   // A plain terminal redraws a reply with rows in scrollback by rebuilding the scrollback: no growth.
-  if (!CLICKABLE) {
+  if (!CLICKABLE || motion === "instant") {
     redraw(timestamp);
     return;
   }
   const at = found ?? stretchAt(timestamp, blockIndex, all => all.findIndex(s => s.key === key));
   if (at === undefined) return;
-  const duration = Math.min(700, 45 * lengthOf(at.stretch.long ?? []));
+  const duration = Math.min(motion === "fast" ? 200 : 700, 45 * lengthOf(at.stretch.long ?? []));
   const now: Growth = { timestamp, block: id, key, start: Date.now(), duration };
   const previous = shared.growing;
   shared.growing = now;
@@ -491,27 +492,39 @@ function watchClicks(): void {
   }
 }
 
-/** The mode `/stretch` last chose, for every omp process: `{ "mode": "off" | "light" | "dense" | "section" }`. */
+/** What `/stretch` last chose, for every omp process: `{ "mode": "off" | "light" | "dense" | "section", "motion": "grow" | "fast" | "instant" }`. */
 const MODE_FILE = join(homedir(), ".omp", "agent", "stretch.json");
 
-function readSavedMode(): Mode | undefined {
+type Saved = { mode?: Mode; motion?: Motion };
+
+function readSaved(): Saved {
   let saved: unknown;
   try {
     saved = JSON.parse(readFileSync(MODE_FILE, "utf8"));
   } catch {
-    return undefined;
+    return {};
   }
-  if (!saved || typeof saved !== "object" || !("mode" in saved)) return undefined;
-  const mode = saved.mode;
-  return isMode(mode) ? mode : undefined;
+  if (!saved || typeof saved !== "object") return {};
+  const { mode, motion } = saved as Record<string, unknown>;
+  return { mode: isMode(mode) ? mode : undefined, motion: isMotion(motion) ? motion : undefined };
 }
 
-/** Written whole and renamed into place, so a process reading it never sees half a file. */
-function saveMode(mode: Mode): void {
+/** Merged into what is saved, written whole and renamed into place, so a process reading it never sees half a file. */
+function save(change: Saved): void {
   const temp = `${MODE_FILE}.${process.pid}.tmp`;
-  writeFileSync(temp, `${JSON.stringify({ mode })}\n`);
+  writeFileSync(temp, `${JSON.stringify({ ...readSaved(), ...change })}\n`);
   renameSync(temp, MODE_FILE);
 }
+
+type Motion = "grow" | "fast" | "instant";
+
+const MOTION_CHOICES: { value: Motion; description: string }[] = [
+  { value: "grow", description: "Default: an opened stretch grows in over up to 0.7 seconds" },
+  { value: "fast", description: "An opened stretch grows in over 0.2 seconds" },
+  { value: "instant", description: "An opened stretch shows whole at once" },
+];
+
+const isMotion = (value: unknown): value is Motion => MOTION_CHOICES.some(choice => choice.value === value);
 
 const MODE_CHOICES: { value: Mode; description: string }[] = [
   { value: "dense", description: "Default: only each paragraph's gist in view, stretches used heavily" },
@@ -524,7 +537,7 @@ const isMode = (value: unknown): value is Mode => MODE_CHOICES.some(choice => ch
 
 /** What `/stretch status` reports: this process's mode, the saved one, and what actually draws and clicks. */
 function statusText(update = knownUpdate()): string {
-  const saved = readSavedMode();
+  const { mode: saved, motion = "grow" } = readSaved();
   const savedText =
     saved === undefined ? `nothing saved in ${MODE_FILE} (default dense)` : `${saved} (${MODE_FILE})`;
   const pending = saved !== undefined && saved !== modeOf() ? `; switches to ${saved} on the next message` : "";
@@ -545,6 +558,7 @@ function statusText(update = knownUpdate()): string {
     `Saved for every session: ${savedText}`,
     `Reply drawing: ${drawing}`,
     `Clicks: ${clicks}`,
+    `Motion: ${motion}${CLICKABLE ? "" : " (Tern only: a plain terminal opens stretches at once)"}`,
     `Version: ${CURRENT}${update ? `; ${update} is out: /stretch update` : ""}`,
   ].join("\n");
 }
@@ -614,7 +628,7 @@ export default function stretch(pi: ExtensionAPI): void {
     ctx.ui.setStatus?.(PICK_STATUS_KEY, hint);
   };
   // A process's first import starts from the saved mode; the model has no guide yet, so no note.
-  shared.mode ??= readSavedMode();
+  shared.mode ??= readSaved().mode;
 
   /** Switch this process to `next`: the next prompt tells the model, and `off` changes redraw replies. */
   const applyMode = (next: Mode) => {
@@ -646,13 +660,41 @@ export default function stretch(pi: ExtensionAPI): void {
   const chooseMode = (mode: Mode, ctx: ExtensionContext) => {
     // Saved first: the next prompt syncs every process to the saved mode, this one included.
     try {
-      saveMode(mode);
+      save({ mode });
     } catch (error) {
       ctx.ui.notify(`Stretchtext stays ${modeOf()}: saving ${mode} failed: ${String(error)}`, "warning");
       return;
     }
     applyMode(mode);
     announceMode(ctx);
+  };
+
+  /** Save `motion` for every process; each opening reads it, so it applies at once everywhere. */
+  const chooseMotion = (motion: Motion, ctx: ExtensionContext) => {
+    try {
+      save({ motion });
+    } catch (error) {
+      ctx.ui.notify(`Saving motion ${motion} failed: ${String(error)}`, "warning");
+      return;
+    }
+    ctx.ui.notify(`Stretches open with motion ${motion} in every omp session.`, "info");
+  };
+
+  /** The motion choices, the saved one selected. */
+  const openMotionMenu = async (ctx: ExtensionContext) => {
+    const current = readSaved().motion ?? "grow";
+    const items = MOTION_CHOICES.map(({ value, description }) => ({
+      label: value === current ? `${value} (current)` : value,
+      description,
+      value,
+    }));
+    const picked = await ctx.ui.select(
+      "How an opened stretch appears",
+      items.map(({ label, description }) => ({ label, description })),
+      { initialIndex: MOTION_CHOICES.findIndex(choice => choice.value === current) },
+    );
+    const choice = items.find(item => item.label === picked);
+    if (choice) chooseMotion(choice.value, ctx);
   };
 
   const announceMode = (ctx: ExtensionContext) => {
@@ -669,10 +711,11 @@ export default function stretch(pi: ExtensionAPI): void {
     }
   };
 
-  /** `/stretch` alone: the status above a list of the modes, the current one selected, and the update. */
+  /** `/stretch` alone: the status above a list of the modes, the current one selected, the motion and the update. */
   const openMenu = async (ctx: ExtensionContext) => {
     // The saved mode, not this process's: Enter on the preselected row must not revert another session's pick.
-    const current = readSavedMode() ?? modeOf();
+    const saved = readSaved();
+    const current = saved.mode ?? modeOf();
     const update = knownUpdate();
     const items = [
       ...MODE_CHOICES.map(choice => ({
@@ -680,6 +723,11 @@ export default function stretch(pi: ExtensionAPI): void {
         description: choice.description,
         run: () => chooseMode(choice.value, ctx),
       })),
+      {
+        label: `Motion: ${saved.motion ?? "grow"}`,
+        description: "How an opened stretch appears: grow, fast or instant",
+        run: () => openMotionMenu(ctx),
+      },
       {
         label: update ? `Update to ${update}` : "Update",
         description: update ? `You have ${CURRENT}; restart omp after it installs` : "Install the latest omp-stretch release",
@@ -695,25 +743,43 @@ export default function stretch(pi: ExtensionAPI): void {
   };
 
   pi.registerCommand("stretch", {
-    description: "Stretchtext replies for every omp session: a menu, or /stretch dense | light | section | off | status | update",
+    description:
+      "Stretchtext replies for every omp session: a menu, or /stretch dense | light | section | off | motion grow | fast | instant | status | update",
     getArgumentCompletions: prefix => {
-      const typed = prefix.trim().toLowerCase();
-      const modes = MODE_CHOICES.filter(choice => choice.value.startsWith(typed)).map(choice => ({
+      const typed = prefix.trimStart().toLowerCase();
+      if (typed.startsWith("motion ")) {
+        const want = typed.slice("motion ".length).trim();
+        const current = readSaved().motion ?? "grow";
+        return MOTION_CHOICES.filter(choice => choice.value.startsWith(want)).map(choice => ({
+          value: `motion ${choice.value}`,
+          label: choice.value === current ? `${choice.value} (current)` : choice.value,
+          description: choice.description,
+        }));
+      }
+      const modes = MODE_CHOICES.filter(choice => choice.value.startsWith(typed.trim())).map(choice => ({
         ...choice,
         label: choice.value === modeOf() ? `${choice.value} (current)` : choice.value,
       }));
       const extra = [
+        { value: "motion", label: "motion", description: "How an opened stretch appears: grow, fast or instant" },
         { value: "status", label: "status", description: "Show this session's mode, the saved mode, and whether clicks work" },
         { value: "update", label: "update", description: "Install the latest omp-stretch release" },
       ];
-      return [...modes, ...extra.filter(choice => choice.value.startsWith(typed))];
+      return [...modes, ...extra.filter(choice => choice.value.startsWith(typed.trim()))];
     },
     handler: async (args, ctx) => {
-      const arg = args.trim().toLowerCase();
-      if (isMode(arg)) chooseMode(arg, ctx);
-      else if (arg === "status") ctx.ui.notify(statusText(), "info");
+      const [arg = "", value, ...rest] = args.trim().toLowerCase().split(/\s+/);
+      const usage = () =>
+        ctx.ui.notify("Usage: /stretch [dense | light | section | off | motion grow|fast|instant | status | update]", "warning");
+      if (rest.length > 0 || (value !== undefined && arg !== "motion")) usage();
+      else if (isMode(arg)) chooseMode(arg, ctx);
+      else if (arg === "motion" && isMotion(value)) chooseMotion(value, ctx);
+      else if (arg === "motion" && value === undefined) {
+        if (ctx.hasUI) await openMotionMenu(ctx);
+        else ctx.ui.notify(`Stretches open with motion ${readSaved().motion ?? "grow"}.`, "info");
+      } else if (arg === "status") ctx.ui.notify(statusText(), "info");
       else if (arg === "update") await runUpdate(ctx);
-      else if (arg !== "") ctx.ui.notify("Usage: /stretch [dense | light | section | off | status | update]", "warning");
+      else if (arg !== "") usage();
       else if (ctx.hasUI) await openMenu(ctx);
       else announceMode(ctx);
     },
@@ -833,7 +899,7 @@ export default function stretch(pi: ExtensionAPI): void {
     if (!isMainTui(ctx)) return;
     announceUpdate(ctx);
     // Another omp process may have changed the saved mode since this one's last prompt.
-    const saved = readSavedMode();
+    const saved = readSaved().mode;
     if (saved !== undefined) applyMode(saved);
     // Where no pick can land, the model writes no stretches: they could only show open.
     const mode = pickableIn(ctx) ? modeOf() : "off";

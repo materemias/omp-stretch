@@ -70,7 +70,7 @@ Set `OMP_STRETCH_UPDATE_CHECK=0` in omp's environment to turn the omp check off.
 
 ## Modes
 
-`/stretch` alone opens a menu: what's in effect on top, the modes below with the current one marked, and the update. `/stretch <mode>` sets the mode directly. The choice applies to every omp session; `/stretch status` shows what's in effect.
+`/stretch` alone opens a menu: what's in effect on top, the modes below with the current one marked, the motion, and the update. `/stretch <mode>` sets the mode directly. The choice applies to every omp session; `/stretch status` shows what's in effect.
 
 | Mode | In view |
 | --- | --- |
@@ -78,6 +78,8 @@ Set `OMP_STRETCH_UPDATE_CHECK=0` in omp's environment to turn the omp check off.
 | `light` | A sentence or two per paragraph; the model uses stretches sparingly. |
 | `section` (experimental) | One line per section under a heading; opening one shows that section in dense form. |
 | `off` | Plain replies, no stretches. |
+
+In Tern, an opened stretch grows into place. `/stretch motion grow` (default) takes up to 0.7 seconds, `fast` 0.2 seconds, and `instant` shows it whole at once. A plain terminal always opens stretches at once.
 
 ## Benefits
 
