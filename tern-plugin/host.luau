@@ -42,7 +42,7 @@ local function deliver(pid: string?, action: string?)
 	if not (pid and action and string.match(pid, "^%d+$")) then
 		return
 	end
-	-- Same folder as clickRoot in stretch-core.ts (which says why) and window.luau: keep all three in lockstep.
+	-- Same folder as clickRoot in src/core/links.ts (which says why) and window.luau: keep all three in lockstep.
 	local root = "/tmp/omp-stretch-" .. (tern.getenv("USER") or "")
 	for _, name in { "XDG_RUNTIME_DIR", "LOCALAPPDATA" } do
 		local value = tern.getenv(name)

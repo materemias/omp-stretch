@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { clickRoot, DEEPEN, guideFor, isPlainReply, KEY_SEPARATOR, lengthOf, linkedMarkdown, type LinkView, parse, parseClick, PLAIN_REMINDER, promptTransition, readNote, spliceAnswer, streamingView, stretches, withAnswers, writeOpen } from "./stretch-core.ts";
+import { clickRoot, DEEPEN, guideFor, isPlainReply, KEY_SEPARATOR, lengthOf, linkedMarkdown, type LinkView, parse, parseClick, PLAIN_REMINDER, promptTransition, readNote, spliceAnswer, streamingView, stretches, withAnswers, writeOpen } from "../stretch-core.ts";
 
 const closed: LinkView = { href: (op, index) => `u/${op}/${index}`, isOpen: () => false };
 

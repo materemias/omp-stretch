@@ -15,7 +15,7 @@ function problems(entry: string): string[] {
 }
 
 test("each Unreleased entry is one short sentence under a known heading", async () => {
-  const changelog = await Bun.file(`${import.meta.dir}/CHANGELOG.md`).text();
+  const changelog = await Bun.file(`${import.meta.dir}/../CHANGELOG.md`).text();
   const unreleased = changelog.split(/^## /m).find(section => section.startsWith("Unreleased\n"));
   expect(unreleased).toBeDefined();
   const found = unreleased!.split("\n").flatMap(line => {

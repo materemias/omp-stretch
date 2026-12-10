@@ -82,7 +82,7 @@ tern.route.link(function(link: LinkRequest, cx: WindowCx): RouteDecision?
 		end
 		return launch
 	end
-	-- Same folder as clickRoot in stretch-core.ts (which says why) and host.luau: keep all three in lockstep.
+	-- Same folder as clickRoot in src/core/links.ts (which says why) and host.luau: keep all three in lockstep.
 	local root = "/tmp/omp-stretch-" .. (tern.getenv("USER") or "")
 	for _, name in { "XDG_RUNTIME_DIR", "LOCALAPPDATA" } do
 		local value = tern.getenv(name)

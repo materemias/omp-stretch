@@ -6,7 +6,7 @@
 import { mkdirSync, existsSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
-import pkg from "./package.json";
+import pkg from "../package.json";
 
 export const CURRENT: string = pkg.version;
 const REPO = "materemias/omp-stretch";
@@ -40,7 +40,7 @@ export function isNewer(a: string, b: string): boolean {
  * On for a copy omp installed (under a `.omp/plugins` folder; marketplace installs keep `.git`, so
  * that tells nothing), off for a linked checkout and with `OMP_STRETCH_UPDATE_CHECK=0`.
  */
-export function checksEnabled(env: NodeJS.ProcessEnv = process.env, dir: string = import.meta.dir): boolean {
+export function checksEnabled(env: NodeJS.ProcessEnv = process.env, dir: string = dirname(import.meta.dir)): boolean {
   return env.OMP_STRETCH_UPDATE_CHECK !== "0" && insideOmpPlugins(dir);
 }
 

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkForUpdate, checksEnabled, installUpdate, isNewer, knownUpdate } from "./update.ts";
+import { checkForUpdate, checksEnabled, installUpdate, isNewer, knownUpdate } from "../src/update.ts";
 
 let dir: string;
 let file: string;

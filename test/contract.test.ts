@@ -1,12 +1,26 @@
 // tern-awui bundles `omp-stretch/stretch-core` into its web app and syncs open stretches with the Tern
 // pane by key. A failure here breaks tern-awui: change its web/stretch.test.ts and its dependency pin with it.
 import { expect, test } from "bun:test";
-import pkg from "./package.json";
-import * as core from "./stretch-core.ts";
+import { readdirSync } from "node:fs";
+import { dirname, join, resolve, sep } from "node:path";
+import pkg from "../package.json";
+import * as core from "../stretch-core.ts";
 
-test("stretch-core imports nothing, so a browser bundle can take it whole", async () => {
-  const source = await Bun.file(`${import.meta.dir}/stretch-core.ts`).text();
-  expect(new Bun.Transpiler({ loader: "ts" }).scanImports(source)).toEqual([]);
+const ROOT = dirname(import.meta.dir);
+const CORE = join(ROOT, "src", "core");
+
+// Their imports also leave out `.ts`: tern-awui's tsc checks these files and does not allow the extension.
+test("stretch-core and src/core import only src/core, so a browser bundle can take them whole", async () => {
+  const transpiler = new Bun.Transpiler({ loader: "ts" });
+  const files = [join(ROOT, "stretch-core.ts"), ...readdirSync(CORE).filter(name => name.endsWith(".ts")).map(name => join(CORE, name))];
+  const outside: string[] = [];
+  for (const file of files) {
+    for (const { path } of transpiler.scanImports(await Bun.file(file).text())) {
+      const isInCore = path.startsWith(".") && resolve(dirname(file), path).startsWith(CORE + sep);
+      if (!isInCore || path.endsWith(".ts")) outside.push(`${file}: ${path}`);
+    }
+  }
+  expect(outside).toEqual([]);
 });
 
 test("stretch-core is exported with every value tern-awui imports", () => {

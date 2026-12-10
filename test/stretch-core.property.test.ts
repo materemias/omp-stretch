@@ -13,7 +13,7 @@ import {
 	stretches,
 	withAnswers,
 	writeOpen,
-} from "./stretch-core.ts";
+} from "../stretch-core.ts";
 
 const closed: LinkView = { href: (op, i) => `u/${op}/${i}`, isOpen: () => false };
 const opened: LinkView = { ...closed, isOpen: () => true };
