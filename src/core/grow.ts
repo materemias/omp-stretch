@@ -53,8 +53,14 @@ type Side = "before" | "between" | "after";
  * (`Index` for `index`, `orders.` for `orders`) until a word arrives on either side of it, or the growth ends.
  */
 export function grow(short: string, long: Segment[], progress: number, draw: (nested: Stretch) => string): string {
-  const tokens = tokenize(long);
   const shortTokens = tokenize([short]);
+  // A call on a name the short form holds as a word (`orders` for `orders(id)`) splits, so the name anchors
+  // and the arguments grow after it; a call the short form holds whole anchors whole.
+  const names = new Set(shortTokens.flatMap(token => (token.kind === "word" && !CALL.test(token.text) ? [bare(token.text)] : [])));
+  const tokens = tokenize(long).flatMap((token): Token[] => {
+    const call = token.kind === "word" ? CALL.exec(token.text) : null;
+    return call && names.has(bare(call[1]!)) ? [{ kind: "word", text: call[1]! }, { kind: "word", text: call[2]! }] : [token];
+  });
   const { anchors, matched } = anchorsOf(shortTokens, tokens);
   const shown = (atoms: Atom[]) => atoms.map(atom => (typeof atom === "string" ? atom : draw(atom))).join("");
 
@@ -83,22 +89,16 @@ export function grow(short: string, long: Segment[], progress: number, draw: (ne
     if (anchors.has(i) && token.kind !== "space") {
       const span = matched.get(i);
       const last = out.at(-1);
-      // Punctuation right after a word still in its short spelling, as `()` after `run`, waits with it,
-      // and takes the short form's own copy along, so neither form's shows twice or goes missing.
+      // Punctuation right after a word still in its short spelling, as `()` after `run`, waits with it.
       if (!span && token.kind === "word" && run.length === 0 && typeof last === "object") {
         last.long += token.text;
-        const next = shortTokens[shortAt];
-        if (next?.kind === "word" && bare(next.text) === "") {
-          last.short += next.text;
-          shortAt++;
-        }
         return;
       }
       const grown = flush(true, span?.[0] ?? shortAt);
       if (span) shortAt = Math.max(shortAt, span[1] + 1);
       const own = span && shortTokens[span[0]];
-      // A word holding code or emphasis marks keeps them, so a pair split across two words stays paired.
-      if (token.kind === "word" && own?.kind === "word" && bare(own.text) === bare(token.text) && !/[`*_~]/.test(token.text)) {
+      // A word with a code or emphasis mark at its edge keeps it, so a pair split across two words stays paired.
+      if (token.kind === "word" && own?.kind === "word" && bare(own.text) === bare(token.text) && !MARKED.test(own.text) && !MARKED.test(token.text)) {
         out.push({ short: own.text, long: token.text, grown });
       } else out.push(token.kind === "nested" ? draw(token.stretch) : token.text);
       hasAnchorBefore = true;
@@ -139,21 +139,17 @@ function reveal(run: Atom[], side: Side, progress: number): Atom[] {
   return [...left, ...right];
 }
 
-/** A call or index on an identifier, `orders(id)` or `rows[0]`: the identifier, then the rest, so the identifier anchors. */
+/** A call or index on an identifier, `orders(id)` or `rows[0]`: the identifier, then the rest. */
 const CALL = /^([\p{L}\p{N}_.]*[\p{L}\p{N}_])([([][\s\S]*)$/u;
+/** A code or emphasis mark at a word's edge, past its punctuation: `` `git ``, `cache**.`; not `created_at`. */
+const MARKED = /^[^\p{L}\p{N}]*[`*_~]|[`*_~][^\p{L}\p{N}]*$/u;
 
 export function tokenize(long: Segment[]): Token[] {
   const plain = (text: string): Token[] =>
     text
       .split(/(\s+)/)
       .filter(piece => piece !== "")
-      .flatMap((piece): Token[] => {
-        if (/^\s+$/.test(piece)) return [{ kind: "space", text: piece }];
-        const call = CALL.exec(piece);
-        return call
-          ? [{ kind: "word", text: call[1]! }, { kind: "word", text: call[2]! }]
-          : [{ kind: "word", text: piece }];
-      });
+      .map(piece => ({ kind: /^\s+$/.test(piece) ? "space" : "word", text: piece }));
   return long.flatMap((part): Token[] => {
     if (typeof part !== "string") return [{ kind: "nested", stretch: part }];
     const tokens: Token[] = [];
@@ -201,24 +197,47 @@ export function commonLengths(want: string[], have: string[]): number[][] {
 
 /**
  * Token indexes of the long form carrying the short form's words, in order (longest common
- * subsequence), and for each the first and last short-form token whose words it carries.
+ * subsequence), and for each the first and last short-form token whose words it carries. Among
+ * equally long matches the one keeping most of the short form's neighbours side by side wins, so in
+ * `A run of run() hangs.` the short form `run() hangs.` anchors on the second `run`.
  */
 function anchorsOf(shortTokens: Token[], tokens: Token[]): { anchors: Set<number>; matched: Map<number, [number, number]> } {
   const want = wordsIn(shortTokens);
   const have = wordsIn(tokens);
-  const lengths = commonLengths(want.map(entry => entry.word), have.map(entry => entry.word));
+  const n = want.length;
+  const m = have.length;
+  // Score: matched words first, then matched neighbours (fewer than `per`, so they only break ties).
+  const per = n + 1;
+  const table = () => Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  // free[i][j]: best from want i and have j; after[i][j]: the same right after want i-1 matched have j-1.
+  const free = table();
+  const after = table();
+  const fits = (i: number, j: number) => holds(have[j]!.word, want[i]!.word);
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      const next = after[i + 1]![j + 1]!;
+      const best = Math.max(free[i + 1]![j]!, free[i]![j + 1]!, fits(i, j) ? per + next : -1);
+      free[i]![j] = best;
+      after[i]![j] = fits(i, j) ? Math.max(best, per + 1 + next) : best;
+    }
+  }
   const anchors = new Set<number>();
   const matched = new Map<number, [number, number]>();
-  for (let i = 0, j = 0; i < want.length && j < have.length; ) {
-    if (holds(have[j]?.word, want[i]?.word)) {
+  for (let i = 0, j = 0, adjacent = false; i < n && j < m; ) {
+    const score = (adjacent ? after : free)[i]![j]!;
+    if (fits(i, j) && score === per + (adjacent ? 1 : 0) + after[i + 1]![j + 1]!) {
       const token = have[j]!.token;
       const from = want[i]!.token;
       anchors.add(token);
       matched.set(token, [matched.get(token)?.[0] ?? from, from]);
       i++;
       j++;
-    } else if (lengths[i + 1]![j]! >= lengths[i]![j + 1]!) i++;
-    else j++;
+      adjacent = true;
+    } else {
+      if (free[i + 1]![j]! === score) i++;
+      else j++;
+      adjacent = false;
+    }
   }
   // Punctuation standing on its own right after an anchor belongs to that anchor.
   let last = -1;

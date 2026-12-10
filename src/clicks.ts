@@ -160,9 +160,9 @@ function setOpen(timestamp: number, blockIndex: number, key: string, isOpen: boo
   if (open.has(key)) return;
   open.add(key);
   seen.add(`${id}\0${key}`);
-  const motion = readSaved().motion ?? "grow";
   // A plain terminal redraws a reply with rows in scrollback by rebuilding the scrollback: no growth.
-  if (!CLICKABLE || motion === "instant") {
+  const motion = CLICKABLE ? readSaved().motion : "instant";
+  if (motion === "instant") {
     redraw(timestamp);
     return;
   }

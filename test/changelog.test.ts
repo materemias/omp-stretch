@@ -14,14 +14,27 @@ function problems(entry: string): string[] {
   ].filter((problem): problem is string => problem !== false);
 }
 
-test("each Unreleased entry is one short sentence under a known heading", async () => {
+test("each Unreleased and current-version entry is one short sentence under a known heading", async () => {
   const changelog = await Bun.file(`${import.meta.dir}/../CHANGELOG.md`).text();
-  const unreleased = changelog.split(/^## /m).find(section => section.startsWith("Unreleased\n"));
+  const { version } = await Bun.file(`${import.meta.dir}/../package.json`).json();
+  const sections = changelog.split(/^## /m);
+  const unreleased = sections.find(section => section.startsWith("Unreleased\n"));
   expect(unreleased).toBeDefined();
-  const found = unreleased!.split("\n").flatMap(line => {
-    if (line.startsWith("### ")) return HEADINGS.includes(line.trim()) ? [] : [`unknown heading: ${line}`];
-    if (line.startsWith("- ")) return problems(line.slice(2)).map(problem => `${problem}: ${line}`);
-    return line.trim() === "" || line === "Unreleased" ? [] : [`not an entry: ${line}`];
+  // At a release tag Unreleased is empty: the version's own section is what the release publishes.
+  const current = sections.find(section => section.startsWith(`${version} (`));
+  const found = [unreleased!, current ?? ""].flatMap(section => {
+    let heading = false;
+    return section.split("\n").slice(1).flatMap(line => {
+      if (line.startsWith("### ")) {
+        heading = true;
+        return HEADINGS.includes(line.trim()) ? [] : [`unknown heading: ${line}`];
+      }
+      if (line.startsWith("- ")) {
+        const entry = problems(line.slice(2)).map(problem => `${problem}: ${line}`);
+        return heading ? entry : [`entry before any heading: ${line}`, ...entry];
+      }
+      return line.trim() === "" ? [] : [`not an entry: ${line}`];
+    });
   });
   expect(found).toEqual([]);
 });

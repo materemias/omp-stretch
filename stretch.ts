@@ -171,7 +171,7 @@ export default function stretch(pi: ExtensionAPI): void {
 
   /** The motion choices, the saved one selected. */
   const openMotionMenu = async (ctx: ExtensionContext) => {
-    const current = readSaved().motion ?? "grow";
+    const current = readSaved().motion;
     const items = MOTION_CHOICES.map(({ value, description }) => ({
       label: value === current ? `${value} (current)` : value,
       description,
@@ -213,7 +213,7 @@ export default function stretch(pi: ExtensionAPI): void {
         run: () => chooseMode(choice.value, ctx),
       })),
       {
-        label: `Motion: ${saved.motion ?? "grow"}`,
+        label: `Motion: ${saved.motion}`,
         description: "How an opened stretch appears: grow, fast or instant",
         run: () => openMotionMenu(ctx),
       },
@@ -238,7 +238,7 @@ export default function stretch(pi: ExtensionAPI): void {
       const typed = prefix.trimStart().toLowerCase();
       if (typed.startsWith("motion ")) {
         const want = typed.slice("motion ".length).trim();
-        const current = readSaved().motion ?? "grow";
+        const current = readSaved().motion;
         return MOTION_CHOICES.filter(choice => choice.value.startsWith(want)).map(choice => ({
           value: `motion ${choice.value}`,
           label: choice.value === current ? `${choice.value} (current)` : choice.value,
@@ -265,7 +265,7 @@ export default function stretch(pi: ExtensionAPI): void {
       else if (arg === "motion" && isMotion(value)) chooseMotion(value, ctx);
       else if (arg === "motion" && value === undefined) {
         if (ctx.hasUI) await openMotionMenu(ctx);
-        else ctx.ui.notify(`Stretches open with motion ${readSaved().motion ?? "grow"}.`, "info");
+        else ctx.ui.notify(`Stretches open with motion ${readSaved().motion}.`, "info");
       } else if (arg === "status") ctx.ui.notify(statusText(), "info");
       else if (arg === "update") await runUpdate(ctx);
       else if (arg !== "") usage();

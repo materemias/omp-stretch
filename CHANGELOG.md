@@ -10,6 +10,7 @@
 
 - An opened stretch first shows exactly its closed words, `Index` before the long form's `index`.
 - In a call such as `orders(id)`, the name stays in place while the arguments grow after it.
+- A word the long form repeats grows from the copy that sits beside the short form's other words.
 
 ## 0.9.3 (2026-12-04)
 

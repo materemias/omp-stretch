@@ -1,5 +1,6 @@
-// Property tests for the stretch parser, `omp-stretch/stretch-core` (once web/stretch-core.ts): each
-// guards a fix that landed here while the parser was still a copy, so a pin bump that brings one back fails.
+// Property tests for the stretch parser, `omp-stretch/stretch-core` (once web/stretch-core.ts in tern-awui):
+// each guards a fix that landed there while the parser was still a copy, and cites that tern-awui commit,
+// so a pin bump that brings one back fails.
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { marked } from "marked";

@@ -207,7 +207,10 @@ describe("linkedMarkdown", () => {
     expect(at(0)).toBe("Index orders. [«](u/close/0)");
     expect(at(0.3).trimEnd()).toBe("Index orders(organization_id, [«](u/close/0)");
     expect(at(1)).toBe("Index orders(organization_id, created_at) now. [«](u/close/0)");
-    expect(lengthOf(["orders(a) rows[0]"])).toBe(4);
+    // Only the growth splits a call: pacing, repeated gists and kept short forms see it whole.
+    expect(lengthOf(["orders(a) rows[0]"])).toBe(2);
+    expect(linkedMarkdown(parse("Call run(a) now. {{Call run(a) now.|Call run(a) now, then wait.}}"), closed)).toBe("[Call run(a) now.](u/open/0)");
+    expect(writeOpen(parse("{{parse(text) fails|It fails on empty input}}"))).toBe("It fails on empty input");
     const empty = parse("{{Run.|First run() it.}}");
     expect(linkedMarkdown(empty, { ...closed, isOpen: () => true, growing: { key: "Run.", progress: 0 } })).toBe("Run. [«](u/close/0)");
     expect(linkedMarkdown(empty, { ...closed, isOpen: () => true, growing: { key: "Run.", progress: 1 } })).toBe("First run() it. [«](u/close/0)");
@@ -223,12 +226,16 @@ describe("linkedMarkdown", () => {
     for (const drawn of both("{{Call run() now.|First call run() now, then wait a while.}}", "Call run() now.")) {
       expect(drawn).toContain("run()");
     }
+    // A call the short form holds whole starts whole, and anchors on the copy beside its neighbours.
+    for (const drawn of both("{{run() hangs.|A run of run() hangs.}}", "run() hangs.")) expect(drawn).toContain("run() hangs.");
+    expect(both("{{parse(text) fails.|The parse step breaks: parse(text) fails.}}", "parse(text) fails.")[0]).toBe("parse(text) fails. [«](u/close/0)");
   });
 
   test("code or emphasis split across two shared words stays paired while it grows", () => {
     for (const [text, key] of [
       ["{{Run git status first.|Run the `git status` first.}}", "Run git status first."],
       ["{{The cache fails.|Today **the cache** fails.}}", "The cache fails."],
+      ["{{Use **git status** now.|Use extra git status now.}}", "Use **git status** now."],
     ] as const) {
       for (const progress of [0, 0.3, 0.55, 0.75, 0.9]) {
         const drawn = linkedMarkdown(parse(text), { ...closed, isOpen: () => true, growing: { key, progress } });
@@ -236,6 +243,11 @@ describe("linkedMarkdown", () => {
         expect(drawn.split("**").length % 2).toBe(1);
       }
     }
+  });
+
+  test("a snake_case word keeps the short form's spelling until words arrive beside it", () => {
+    const parts = parse("{{Drop User_id.|Then drop the user_id column.}}");
+    expect(linkedMarkdown(parts, { ...closed, isOpen: () => true, growing: { key: "Drop User_id.", progress: 0 } })).toBe("Drop User_id. [«](u/close/0)");
   });
 
   test("a link grows whole, anchored by its label's words", () => {

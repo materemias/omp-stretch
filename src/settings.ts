@@ -20,24 +20,37 @@ export const textRenderersOn = () => textRenderersSetting?.get(ompSettings) === 
 /** What `/stretch` last chose, for every omp process: `{ "mode": "off" | "light" | "dense" | "section", "motion": "grow" | "fast" | "instant" }`. */
 const MODE_FILE = join(homedir(), ".omp", "agent", "stretch.json");
 
-type Saved = { mode?: Mode; motion?: Motion };
+type Saved = { mode?: Mode; motion: Motion };
 
-export function readSaved(): Saved {
+/** The saved settings as written, unknown keys included; `{}` when nothing is saved yet. Throws when the file is unreadable. */
+function readFile(): Record<string, unknown> {
   let saved: unknown;
   try {
     saved = JSON.parse(readFileSync(MODE_FILE, "utf8"));
-  } catch {
-    return {};
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return {};
+    throw error;
   }
-  if (!saved || typeof saved !== "object") return {};
-  const { mode, motion } = saved as Record<string, unknown>;
-  return { mode: isMode(mode) ? mode : undefined, motion: isMotion(motion) ? motion : undefined };
+  return saved && typeof saved === "object" && !Array.isArray(saved) ? (saved as Record<string, unknown>) : {};
 }
 
-/** Merged into what is saved, written whole and renamed into place, so a process reading it never sees half a file. */
-export function save(change: Saved): void {
+/** The saved mode, if any, and motion, `grow` unless saved; a broken file reads as nothing saved. */
+export function readSaved(): Saved {
+  let saved: Record<string, unknown> = {};
+  try {
+    saved = readFile();
+  } catch {}
+  const { mode, motion } = saved;
+  return { mode: isMode(mode) ? mode : undefined, motion: isMotion(motion) ? motion : "grow" };
+}
+
+/**
+ * Merged into what is saved, keys this version does not know included, written whole and renamed into
+ * place, so a process reading it never sees half a file. A file that cannot be read is not overwritten.
+ */
+export function save(change: Partial<Saved>): void {
   const temp = `${MODE_FILE}.${process.pid}.tmp`;
-  writeFileSync(temp, `${JSON.stringify({ ...readSaved(), ...change })}\n`);
+  writeFileSync(temp, `${JSON.stringify({ ...readFile(), ...change })}\n`);
   renameSync(temp, MODE_FILE);
 }
 
@@ -62,7 +75,7 @@ export const isMode = (value: unknown): value is Mode => MODE_CHOICES.some(choic
 
 /** What `/stretch status` reports: this process's mode, the saved one, and what actually draws and clicks. */
 export function statusText(update = knownUpdate()): string {
-  const { mode: saved, motion = "grow" } = readSaved();
+  const { mode: saved, motion } = readSaved();
   const savedText =
     saved === undefined ? `nothing saved in ${MODE_FILE} (default dense)` : `${saved} (${MODE_FILE})`;
   const pending = saved !== undefined && saved !== modeOf() ? `; switches to ${saved} on the next message` : "";
