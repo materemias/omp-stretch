@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { marked } from "marked";
 import {
+	clickRoot,
 	isLinkable,
 	linkedMarkdown,
 	type LinkView,
@@ -137,6 +138,118 @@ describe("growth", () => {
 				})),
 			);
 		fc.assert(fc.property(doc, ({ long, short }) => expect(grown(parse(`{{${short}|${long}}}`), short, 0)).not.toContain("://")));
+	});
+
+	const spelled = fc
+		.tuple(fc.constantFrom("index", "orders", "cache", "lock", "build", "fails", "run"), fc.boolean(), fc.constantFrom("", ".", ","))
+		.map(([w, upper, end]) => `${upper ? w[0]!.toUpperCase() + w.slice(1) : w}${end}`);
+	const form = fc.array(spelled, { minLength: 1, maxLength: 6 }).map((ws) => ws.join(" "));
+
+	// 2b20d52, and the spelling fix after it: a growth starts from the short form exactly as written, even where the
+	// long form drops, rewords or respells its words (`Index` for `index`, `orders.` for `orders`), and ends at the long form.
+	test("a growth starts at its short form as written and ends at its long form", () => {
+		fc.assert(
+			fc.property(form, form, (short, long) => {
+				const parts = parse(`{{${short}|${long}}}`);
+				const [stretch] = stretches(parts);
+				expect(grown(parts, stretch!.key, 0)).toBe(short);
+				expect(grown(parts, stretch!.key, 1)).toBe(writeOpen(stretch!.long!));
+			}),
+		);
+	});
+
+	// Unreleased fix: a call such as `orders(organization_id, created_at)` grows after its name, which stays in place.
+	test("an identifier stays in place while its call's arguments grow after it", () => {
+		const doc = fc
+			.record({
+				before: fc.array(word, { maxLength: 3 }),
+				name: fc.tuple(word, fc.option(word, { nil: undefined })).map(([a, b]) => (b === undefined ? a : `${a}_${b}`)),
+				bracket: fc.constantFrom(["(", ")"], ["[", "]"]),
+				args: fc.array(word, { minLength: 1, maxLength: 3 }),
+				after: fc.array(word, { maxLength: 3 }),
+				kept: fc.nat({ max: 3 }),
+				end: fc.constantFrom("", "."),
+			})
+			.filter(({ before, name, args, after }) => new Set([...before, name, ...args, ...after]).size === before.length + 1 + args.length + after.length);
+		fc.assert(
+			fc.property(doc, ({ before, name, bracket: [open, close], args, after, kept, end }) => {
+				// Words after the name in the short form anchor too, so the call grows between two anchors.
+				const short = [...before, name, ...after.slice(0, kept)].join(" ") + end;
+				const long = [...before, `${name}${open}${args.join(", ")}${close}`, ...after].join(" ") + ".";
+				const parts = parse(`{{${short}|${long}}}`);
+				const key = stretches(parts)[0]!.key;
+				for (const progress of PROGRESSES) {
+					const shown = grown(parts, key, progress).split(" ");
+					// The name keeps its place right after the short form's words before it, at every step.
+					expect(shown.findIndex((w) => w.replace(/[.,]$/, "") === name || w.startsWith(`${name}${open}`))).toBe(before.length);
+				}
+			}),
+		);
+	});
+
+	// e8b0a8c: a shared word keeps its short spelling only when it holds no code or emphasis marks, so a pair split
+	// across two shared words, as in `git status` or **the cache**, never shows one mark without the other.
+	test("code and emphasis split across words stay paired at every step of a growth", () => {
+		const doc = fc
+			.record({
+				words: fc.uniqueArray(word, { minLength: 3, maxLength: 7 }),
+				mark: fc.constantFrom("`", "**"),
+				at: fc.nat(),
+				size: fc.integer({ min: 2, max: 3 }),
+				keep: fc.array(fc.boolean(), { minLength: 7, maxLength: 7 }),
+				capital: fc.boolean(),
+			})
+			.map(({ words, mark, at, size, keep, capital }) => {
+				const from = at % (words.length - 1);
+				const to = Math.min(words.length, from + size);
+				const long = words.map((w, i) => `${i === from ? mark : ""}${w}${i === to - 1 ? mark : ""}`).join(" ");
+				// The short form reads the marked words plainly, so they anchor in their short spelling.
+				const picked = words.filter((_, i) => keep[i] || (i >= from && i < to));
+				const short = picked.map((w, i) => (i === 0 && capital ? w[0]!.toUpperCase() + w.slice(1) : w)).join(" ");
+				return { short, long };
+			});
+		fc.assert(
+			fc.property(doc, ({ short, long }) => {
+				const parts = parse(`{{${short}|${long}}}`);
+				const key = stretches(parts)[0]!.key;
+				for (const progress of PROGRESSES) {
+					const drawn = grown(parts, key, progress);
+					expect(drawn.split("`").length % 2).toBe(1);
+					expect(drawn.split("**").length % 2).toBe(1);
+				}
+			}),
+		);
+	});
+
+	// e8b0a8c: a short form's own `()` travels with its name, so it neither shows twice nor drops out as words arrive.
+	test("a call written in both forms shows its brackets once at every step of a growth", () => {
+		const doc = fc
+			.record({
+				before: fc.array(word, { maxLength: 2 }),
+				name: word,
+				after: fc.array(word, { maxLength: 2 }),
+				added: fc.array(fc.tuple(fc.nat({ max: 6 }), word), { minLength: 1, maxLength: 4 }),
+				end: fc.constantFrom("", "."),
+			})
+			.filter(({ before, name, after, added }) => {
+				const all = [...before, name, ...after, ...added.map(([, w]) => w)];
+				return new Set(all).size === all.length;
+			});
+		fc.assert(
+			fc.property(doc, ({ before, name, after, added, end }) => {
+				const call = `${name}()`;
+				const short = [...before, call, ...after].join(" ") + end;
+				const long = [...before, call, ...after];
+				for (const [at, w] of added) long.splice(at % (long.length + 1), 0, w);
+				const parts = parse(`{{${short}|${long.join(" ")}.}}`);
+				const key = stretches(parts)[0]!.key;
+				for (const progress of PROGRESSES) {
+					const drawn = grown(parts, key, progress);
+					expect(drawn.split("()")).toHaveLength(2);
+					expect(drawn).toContain(call);
+				}
+			}),
+		);
 	});
 });
 
@@ -296,6 +409,34 @@ describe("parse", () => {
 			}),
 		);
 	});
+
+	// d8a24e0: inside a long form, braces after a closing fence close the stretches around it, spaces before them
+	// allowed, and the reply goes on after them; outside a stretch the same line closes nothing and the block stays code.
+	test("a fence closes its long form on braces after it, and only inside one", () => {
+		const fence = fc.record({
+			char: fc.constantFrom("`", "~"),
+			opening: fc.integer({ min: 3, max: 5 }),
+			longer: fc.integer({ min: 0, max: 2 }),
+			code: fc
+				.array(fc.constantFrom("make", "a }} b", "x | y", "{{c|d}}", "  indented"), { minLength: 1, maxLength: 3 })
+				.map((ls) => ls.join("\n")),
+			gap: fc.constantFrom("", " ", "  ", "\t"),
+			between: fc.constantFrom("", " "),
+			depth: fc.integer({ min: 1, max: 2 }),
+			tail: fc.constantFrom("", " and on"),
+		});
+		fc.assert(
+			fc.property(fence, ({ char, opening, longer, code, gap, between, depth, tail }) => {
+				const block = `${char.repeat(opening)}sh\n${code}\n${char.repeat(opening + longer)}`;
+				const [head, shorts] = depth === 1 ? ["{{Run.|Run:\n", ["Run."]] : ["{{a|{{b|see\n", ["a", "b"]];
+				const inside = parse(`${head}${block}${gap}${Array(depth).fill("}}").join(between)}${tail}\nthen {{c|d}}`);
+				expect(stretches(inside).map((s) => s.short)).toEqual([...shorts, "c"]);
+				expect(stretches(inside).every((s) => s.isClosed)).toBe(true);
+				expect(writeOpen(inside)).toContain(block);
+				expect(stretches(parse(`${block}${gap}}}${tail}\n{{c|d}}`))).toEqual([]);
+			}),
+		);
+	});
 });
 
 // ---------------------------------------------------------------------------
@@ -425,5 +566,32 @@ describe("✦ answers", () => {
 		fc.assert(fc.property(fc.constantFrom(...keys), words(1, 12), (key, reply) => expect(spliceAnswer(block, [], key, reply)?.text).toBe(reply)));
 		expect(spliceAnswer(block, [], keys[0]!, "  \n")).toBeUndefined();
 		expect(spliceAnswer(block, [], keys[0]!, "a".repeat(2001))).toBeUndefined();
+	});
+});
+
+// ---------------------------------------------------------------------------
+// The click folder Tern writes to and omp watches.
+
+describe("clickRoot", () => {
+	// 0afc948: without XDG_RUNTIME_DIR the folder was a root-relative /tmp, which Windows resolves against each
+	// process's current drive, so Tern wrote clicks where an omp started on another drive never looked.
+	test("the click folder is absolute wherever omp runs, and per user under /tmp", () => {
+		const value = (path: fc.Arbitrary<string>) => fc.option(fc.oneof(fc.constant(""), path), { nil: undefined });
+		const env = fc.record({
+			XDG_RUNTIME_DIR: value(fc.nat({ max: 2000 }).map((n) => `/run/user/${n}`)),
+			LOCALAPPDATA: value(fc.tuple(fc.constantFrom("C", "D", "E"), word).map(([d, u]) => `${d}:\\Users\\${u}\\AppData\\Local`)),
+			USER: fc.option(word, { nil: undefined }),
+		});
+		fc.assert(
+			fc.property(env, env, (a, b) => {
+				const root = clickRoot(a);
+				if (a.XDG_RUNTIME_DIR) expect(root).toStartWith(`${a.XDG_RUNTIME_DIR}/`);
+				else if (a.LOCALAPPDATA) expect(root).toStartWith(`${a.LOCALAPPDATA}/`);
+				else expect(root).toStartWith("/tmp/");
+				// Two users falling back to /tmp never share a folder, so one's 0700 folder never locks out the other.
+				const inTmp = (e: typeof a) => !e.XDG_RUNTIME_DIR && !e.LOCALAPPDATA;
+				if (inTmp(a) && inTmp(b) && a.USER !== b.USER) expect(clickRoot(b)).not.toBe(root);
+			}),
+		);
 	});
 });
