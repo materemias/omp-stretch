@@ -10,6 +10,7 @@ import {
 	type LinkView,
 	parse,
 	type Segment,
+	spliceAnswer,
 	streamingView,
 	stretches,
 	withAnswers,
@@ -398,5 +399,31 @@ describe("✦ answers", () => {
 				expect(writeOpen(parts)).toBe(`${prefix}${lead} ${sentence}${answers.map((a) => ` ✦ ${a.text}`).join("")}${after}`);
 			}),
 		);
+	});
+
+	// 0.2.0: an answer that would close, swallow or break the stretches around it is refused, so a saved answer
+	// never breaks the reply; one of plain words always goes in. Markdown is the judge: a reply such as "```\n```",
+	// accepted until fences were refused outright, opened a code block over the rest of the reply.
+	test("an accepted answer leaves every stretch of the reply whole and the text after it outside code", () => {
+		const block = "Intro {{Cache|The cache {{key|is keyed on the lock}} is stale.}} Then {{Fix|Fix it now.}}";
+		const keys = stretches(parse(block)).map((s) => s.key);
+		const piece = fc.constantFrom("word", " ", "{{", "}}", "|", "`", "```", "\n```", "~~~", "\n", "\n\n", "{{x|y}}", "✦", "**");
+		fc.assert(
+			fc.property(fc.constantFrom(...keys), fc.array(piece, { maxLength: 12 }).map((ps) => ps.join("")), (key, reply) => {
+				const spliced = spliceAnswer(block, [], key, reply);
+				if (spliced === undefined) return;
+				const parts = parse(withAnswers(block, [{ key, text: spliced.text }]));
+				const all = stretches(parts);
+				for (const k of keys) expect(all.find((s) => s.key === k)?.isClosed).toBe(true);
+				expect(all).toHaveLength(keys.length + 1 + spliced.nested.length);
+				const html = marked.parse(linkedMarkdown(parts, opened), { async: false }) as string;
+				const prose = html.replace(/<pre>[\s\S]*?<\/pre>|<code>[\s\S]*?<\/code>/g, "");
+				for (const text of ["Then", "Fix it now."]) expect(prose).toContain(text);
+			}),
+			{ numRuns: 500 },
+		);
+		fc.assert(fc.property(fc.constantFrom(...keys), words(1, 12), (key, reply) => expect(spliceAnswer(block, [], key, reply)?.text).toBe(reply)));
+		expect(spliceAnswer(block, [], keys[0]!, "  \n")).toBeUndefined();
+		expect(spliceAnswer(block, [], keys[0]!, "a".repeat(2001))).toBeUndefined();
 	});
 });

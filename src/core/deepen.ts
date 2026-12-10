@@ -64,13 +64,14 @@ export type Spliced = { text: string; key: string; nested: Stretch[] };
 
 /**
  * The model's `reply` as an answer to the stretch `key` of `block` (which already holds `answers`),
- * or undefined when it is empty, too long, or would not stay inside its own stretch once spliced in:
- * a stray `}}`, an unclosed fence or a lone backtick pairing with later code would otherwise close
- * or swallow the stretches around it, and the answer is saved with the session.
+ * or undefined when it is empty, too long, holds a fence, or would not stay inside its own stretch
+ * once spliced in: a stray `}}`, an unclosed fence or a lone backtick pairing with later code would
+ * otherwise close or swallow the stretches around it, and the answer is saved with the session. A
+ * fence is refused outright: spliced after `✦ `, its lines pair differently in Markdown than here.
  */
 export function spliceAnswer(block: string, answers: readonly DeepenAnswer[], key: string, reply: string): Spliced | undefined {
   const text = reply.trim().replace(LEADING_DEEPEN, "");
-  if (text === "" || text.length > DEEPEN_MAX_CHARS) return undefined;
+  if (text === "" || text.length > DEEPEN_MAX_CHARS || /```|~~~/.test(text)) return undefined;
   const before = new Map(stretches(parse(withAnswers(block, answers))).map(s => [s.key, s.isClosed]));
   const after = stretches(parse(withAnswers(block, [...answers, { key, text }])));
   if ([...before].some(([k, isClosed]) => after.find(s => s.key === k)?.isClosed !== isClosed)) return undefined;
