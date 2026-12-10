@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.10.0 (2026-12-10)
+
 ### Features
 
 - `/stretch motion grow | fast | instant` sets how an opened stretch appears in Tern.
