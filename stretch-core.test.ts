@@ -193,6 +193,51 @@ describe("linkedMarkdown", () => {
     expect(at("{{fix the old cache|fix the cache}}", "fix the old cache", 1)).toBe("fix the cache [«](u/close/0)");
   });
 
+  test("a shared word keeps the short form's spelling until a word arrives beside it", () => {
+    const parts = parse("{{Index on orders.|Add an index on orders, then vacuum.}}");
+    const at = (progress: number) => linkedMarkdown(parts, { ...closed, isOpen: () => true, growing: { key: "Index on orders.", progress } });
+    expect(at(0)).toBe("Index on orders. [«](u/close/0)");
+    expect(at(0.4)).toBe("an index on orders, then [«](u/close/0)");
+    expect(at(1)).toBe("Add an index on orders, then vacuum. [«](u/close/0)");
+  });
+
+  test("an identifier stays in place while its call's arguments grow after it", () => {
+    const parts = parse("{{Index orders.|Index orders(organization_id, created_at) now.}}");
+    const at = (progress: number) => linkedMarkdown(parts, { ...closed, isOpen: () => true, growing: { key: "Index orders.", progress } });
+    expect(at(0)).toBe("Index orders. [«](u/close/0)");
+    expect(at(0.3).trimEnd()).toBe("Index orders(organization_id, [«](u/close/0)");
+    expect(at(1)).toBe("Index orders(organization_id, created_at) now. [«](u/close/0)");
+    expect(lengthOf(["orders(a) rows[0]"])).toBe(4);
+    const empty = parse("{{Run.|First run() it.}}");
+    expect(linkedMarkdown(empty, { ...closed, isOpen: () => true, growing: { key: "Run.", progress: 0 } })).toBe("Run. [«](u/close/0)");
+    expect(linkedMarkdown(empty, { ...closed, isOpen: () => true, growing: { key: "Run.", progress: 1 } })).toBe("First run() it. [«](u/close/0)");
+    // A short form holding the call itself: its `()` neither doubles nor drops out while words arrive.
+    const both = (text: string, key: string) =>
+      [0, 0.2, 0.4, 0.55, 0.7, 0.9].map(progress =>
+        linkedMarkdown(parse(text), { ...closed, isOpen: () => true, growing: { key, progress } }),
+      );
+    for (const drawn of both("{{Call run() now.|Call the old run() now.}}", "Call run() now.")) {
+      expect(drawn).toContain("run() ");
+      expect(drawn).not.toContain("()()");
+    }
+    for (const drawn of both("{{Call run() now.|First call run() now, then wait a while.}}", "Call run() now.")) {
+      expect(drawn).toContain("run()");
+    }
+  });
+
+  test("code or emphasis split across two shared words stays paired while it grows", () => {
+    for (const [text, key] of [
+      ["{{Run git status first.|Run the `git status` first.}}", "Run git status first."],
+      ["{{The cache fails.|Today **the cache** fails.}}", "The cache fails."],
+    ] as const) {
+      for (const progress of [0, 0.3, 0.55, 0.75, 0.9]) {
+        const drawn = linkedMarkdown(parse(text), { ...closed, isOpen: () => true, growing: { key, progress } });
+        expect(drawn.split("`").length % 2).toBe(1);
+        expect(drawn.split("**").length % 2).toBe(1);
+      }
+    }
+  });
+
   test("a link grows whole, anchored by its label's words", () => {
     const parts = parse("{{The forum says so.|The [forum thread](https://x.io/t/1) says so, per the maintainers.}}");
     const key = "The forum says so.";

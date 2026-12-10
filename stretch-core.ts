@@ -448,7 +448,8 @@ type Side = "before" | "between" | "after";
  * The long form at `progress`: 0 shows the short form, 1 the long form. `draw` writes a nested
  * stretch. Between two of the words both forms share, the short form's own text there stands until
  * the first word the long form adds there arrives, so a growth starts from the short form even where
- * the long form dropped or reworded some of its words.
+ * the long form dropped or reworded some of its words. A shared word keeps the short form's spelling
+ * (`Index` for `index`, `orders.` for `orders`) until a word arrives on either side of it, or the growth ends.
  */
 export function grow(short: string, long: Segment[], progress: number, draw: (nested: Stretch) => string): string {
   const tokens = tokenize(long);
@@ -456,34 +457,57 @@ export function grow(short: string, long: Segment[], progress: number, draw: (ne
   const { anchors, matched } = anchorsOf(shortTokens, tokens);
   const shown = (atoms: Atom[]) => atoms.map(atom => (typeof atom === "string" ? atom : draw(atom))).join("");
 
-  let out = "";
+  /** Drawn text, and anchors still undecided between their short and long spelling. */
+  const out: (string | { short: string; long: string; grown: boolean })[] = [];
   let run: Atom[] = [];
   let hasAnchorBefore = false;
   let shortAt = 0;
-  const flush = (hasAnchorAfter: boolean, shortTo: number) => {
+  /** Draws the gap before the next anchor; true when a word the long form adds shows there. */
+  const flush = (hasAnchorAfter: boolean, shortTo: number): boolean => {
     const left = shortTokens.slice(shortAt, shortTo).map(token => (token.kind === "nested" ? token.stretch.short : token.text)).join("");
     const side: Side = !hasAnchorBefore ? (hasAnchorAfter ? "before" : "after") : hasAnchorAfter ? "between" : "after";
     const shows = reveal(run, side, progress);
     const hasWords = (atoms: Atom[]) => atoms.some(atom => !isSpaceAtom(atom));
     // A gap the long form adds no words to drops the short form's text there halfway through.
     const keepsLeft = left.trim() !== "" && (hasWords(run) ? !hasWords(shows) : progress < 0.5);
-    out += keepsLeft ? left : shown(shows);
+    out.push(keepsLeft ? left : shown(shows));
     run = [];
+    const grown = !keepsLeft && hasWords(shows);
+    const previous = out.at(-2);
+    if (grown && typeof previous === "object") previous.grown = true;
+    return grown;
   };
 
   tokens.forEach((token, i) => {
     if (anchors.has(i) && token.kind !== "space") {
       const span = matched.get(i);
-      flush(true, span?.[0] ?? shortAt);
+      const last = out.at(-1);
+      // Punctuation right after a word still in its short spelling, as `()` after `run`, waits with it,
+      // and takes the short form's own copy along, so neither form's shows twice or goes missing.
+      if (!span && token.kind === "word" && run.length === 0 && typeof last === "object") {
+        last.long += token.text;
+        const next = shortTokens[shortAt];
+        if (next?.kind === "word" && bare(next.text) === "") {
+          last.short += next.text;
+          shortAt++;
+        }
+        return;
+      }
+      const grown = flush(true, span?.[0] ?? shortAt);
       if (span) shortAt = Math.max(shortAt, span[1] + 1);
-      out += token.kind === "nested" ? draw(token.stretch) : token.text;
+      const own = span && shortTokens[span[0]];
+      // A word holding code or emphasis marks keeps them, so a pair split across two words stays paired.
+      if (token.kind === "word" && own?.kind === "word" && bare(own.text) === bare(token.text) && !/[`*_~]/.test(token.text)) {
+        out.push({ short: own.text, long: token.text, grown });
+      } else out.push(token.kind === "nested" ? draw(token.stretch) : token.text);
       hasAnchorBefore = true;
       return;
     }
     run.push(token.kind === "nested" ? token.stretch : token.text);
   });
   flush(false, shortTokens.length);
-  return out;
+  // A long form that adds no words beside a respelled one still ends in its own spelling.
+  return out.map(piece => (typeof piece === "string" ? piece : piece.grown || progress >= 1 ? piece.long : piece.short)).join("");
 }
 
 /** How many words and nested stretches a growth adds, to pace it. */
@@ -499,6 +523,8 @@ function reveal(run: Atom[], side: Side, progress: number): Atom[] {
     return middle.length === 0 ? [run[0] ?? " "] : [run[0] ?? " ", ...middle, run.at(-1) ?? " "];
   }
   if (side === "between" && isSpaceAtom(run[0])) return [run[0] ?? " ", ...reveal(run.slice(1), side, progress)];
+  // A call's arguments glued to its name, `orders(id) now`: the space before the next anchor stays from the start.
+  if (side === "between" && isSpaceAtom(run.at(-1))) return [...reveal(run.slice(0, -1), side, progress), run.at(-1) ?? " "];
   const count = Math.round(run.length * Math.min(1, Math.max(0, progress)));
   if (side === "after") return run.slice(0, count);
   if (side === "before") return run.slice(run.length - count);
@@ -512,12 +538,21 @@ function reveal(run: Atom[], side: Side, progress: number): Atom[] {
   return [...left, ...right];
 }
 
+/** A call or index on an identifier, `orders(id)` or `rows[0]`: the identifier, then the rest, so the identifier anchors. */
+const CALL = /^([\p{L}\p{N}_.]*[\p{L}\p{N}_])([([][\s\S]*)$/u;
+
 function tokenize(long: Segment[]): Token[] {
   const plain = (text: string): Token[] =>
     text
       .split(/(\s+)/)
       .filter(piece => piece !== "")
-      .map(piece => ({ kind: /^\s+$/.test(piece) ? "space" : "word", text: piece }));
+      .flatMap((piece): Token[] => {
+        if (/^\s+$/.test(piece)) return [{ kind: "space", text: piece }];
+        const call = CALL.exec(piece);
+        return call
+          ? [{ kind: "word", text: call[1]! }, { kind: "word", text: call[2]! }]
+          : [{ kind: "word", text: piece }];
+      });
   return long.flatMap((part): Token[] => {
     if (typeof part !== "string") return [{ kind: "nested", stretch: part }];
     const tokens: Token[] = [];
