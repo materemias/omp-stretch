@@ -54,6 +54,14 @@ If you use omp's advisor, add this line to `~/.omp/agent/WATCHDOG.md` so it know
 @~/.omp/plugins/node_modules/omp-stretch/advisor.md
 ```
 
+### If `/stretch` disappears
+
+If `omp plugin list` still shows `omp-stretch@omp-stretch` but omp no longer recognizes `/stretch`, check `~/.omp/plugins/node_modules/omp-stretch`. Running `npm prune` in `~/.omp/plugins` can remove the link to the marketplace install.
+
+On omp 19.7.0 or later, run `omp plugin doctor` in a shell to check for a missing link. Review the reported issues, then run `omp plugin doctor --fix` to restore the link from the local cache. Restart omp and run `/stretch status`.
+
+If the link points to a missing target or a directory occupies its path, doctor leaves it alone. Check the path before replacing anything.
+
 ## Updates
 
 Once a day at most, omp-stretch asks GitHub for its latest release. A newer one shows a single notice in omp, once per version; after that, `/stretch status` keeps naming it. Run `/stretch update` to install it, then restart omp. It refreshes the marketplace, upgrades the plugin and, in Tern, points the Tern plugin link at the new copy, which Tern would otherwise keep on the old one. By hand, that is `omp plugin marketplace update omp-stretch`, `omp plugin upgrade omp-stretch@omp-stretch` and the `tern plugin link` line above.

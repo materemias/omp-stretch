@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Docs
+
+- The README explains how to restore `/stretch` with `omp plugin doctor --fix` after `npm prune`.
+
 ## 0.10.0 (2026-12-10)
 
 ### Features
