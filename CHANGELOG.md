@@ -9,6 +9,7 @@
 ### Fixes
 
 - `/stretch` choices made in two sessions at the same moment are both saved.
+- A stretch right after a label ending in a colon shows its text open, not a lone label.
 
 ### Docs
 

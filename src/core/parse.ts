@@ -127,6 +127,15 @@ export function parse(text: string): Segment[] {
       }
       stretch.isClosed = true;
       stretch.end = i - 2;
+      // A wordless stretch drawn open after words on its line: a long form starting a block goes below them.
+      const container = stack.at(-1)?.stretch.long ?? root;
+      const before = container.at(-2);
+      const first = stretch.long?.[0];
+      if (lead === undefined && isWordless(stretch.short) && typeof before === "string" && typeof first === "string" &&
+        before.slice(before.lastIndexOf("\n") + 1).trim() !== "" && BLOCK_START.test(first.trimStart())) {
+        container[container.length - 2] = before.trimEnd();
+        stretch.long![0] = `\n\n${first.trimStart()}`;
+      }
       if (lead !== undefined) prependLead(stretch.long!, lead.text);
       // A multi-line short form is never shown (only linkable stretches are), so its long form stands alone.
       if (stretch.long !== undefined && !stretch.short.includes("\n")) keepShort(stretch.short, stretch.long);
@@ -193,13 +202,16 @@ function dropRepeat(segments: Segment[], short: string, isRoot: boolean): void {
  * `Done. ` extends that sentence, and then the short form's own punctuation is not added again.
  * Words holding code, links, markup brackets or a table pipe stop the walk, as does a list, quote or
  * heading mark; an emphasis mark left unpaired, or no letter or digit taken, refuses the lead-in, and
- * the stretch is drawn open. Returns the words taken, with the space after them, or undefined.
+ * the stretch is drawn open, as it is after a word ending in a colon: a label hiding what it
+ * introduces. Returns the words taken, with the space after them, or undefined.
  */
 function takeLeadIn(segments: Segment[], stretch: Stretch): string | undefined {
   const before = segments.at(-2);
   if (typeof before !== "string") return undefined;
   const lineStart = before.lastIndexOf("\n") + 1;
   const words = [...before.slice(lineStart).matchAll(/\S+/g)];
+  // A last word ending in a colon (`**Not committed:** {{the edits…}}`) is a label: as a short form it would hide what it introduces.
+  if (/:[*_]*$/.test(words.at(-1)?.[0] ?? "")) return undefined;
   const endsSentence = (word: string) => /[.!?:;][*_~)"'”’]*$/.test(word);
   let k = words.length - 1;
   for (; k >= 0; k--) {
@@ -215,8 +227,8 @@ function takeLeadIn(segments: Segment[], stretch: Stretch): string | undefined {
   const lead = before.slice(cut);
   const unpaired = lead.replace(/(\*\*|__|~~|\*|_)(?=\S)(.*?\S)\1/g, "$2");
   if (/\*|~~|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/u.test(unpaired)) return undefined;
-  segments[segments.length - 2] = before.slice(0, cut);
   const taken = lead.trimEnd();
+  segments[segments.length - 2] = before.slice(0, cut);
   stretch.short = endsSentence(taken) ? taken : `${taken}${stretch.short.trim()}`;
   return lead;
 }

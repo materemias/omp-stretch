@@ -135,6 +135,12 @@ describe("parse", () => {
     const plain = parse("It merged{{.|}} ok");
     expect(linkedMarkdown(plain, closed)).toBe("It merged. ok");
     expect(stretches(plain)).toHaveLength(0);
+    // A lead-in ending in a colon would show only the label and hide what it introduces.
+    expect(linkedMarkdown(parse("- **Not committed:** {{the edits sit in main beside yours.}}"), closed)).toBe(
+      "- **Not committed:** the edits sit in main beside yours.",
+    );
+    // Piped, its long form starting a list goes below the label.
+    expect(linkedMarkdown(parse("Steps: {{|- first\n- second}}"), closed)).toBe("Steps:\n\n- first\n- second");
   });
 
   test("a lead-in keeps one period, leaves symbol short forms alone, and stays out of its parent's words", () => {
