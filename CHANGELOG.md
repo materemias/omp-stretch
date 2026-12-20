@@ -6,6 +6,10 @@
 
 - Stretches open in Tern without the Tern plugin, once Tern and omp route link clicks.
 
+### Fixes
+
+- `/stretch` choices made in two sessions at the same moment are both saved.
+
 ### Docs
 
 - The README explains how to restore `/stretch` with `omp plugin doctor --fix` after `npm prune`.

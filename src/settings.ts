@@ -1,10 +1,10 @@
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { settings as ompSettings } from "@oh-my-pi/pi-coding-agent";
 import type { Mode } from "../stretch-core.ts";
 import { CLICK_DIR, CLICKABLE, modeOf, pickable, shared } from "./state.ts";
 import { CURRENT, knownUpdate } from "./update.ts";
+import { fileOf, readSettings, saveSettings } from "./json-file.ts";
 
 // omp's handle on `extensionRenderers.assistantText`, an internal module: omp calls extension text
 // renderers only while it is on, and this is the value it reads.
@@ -17,41 +17,20 @@ const textRenderersSetting = await import("@oh-my-pi/pi-coding-agent/extensibili
 /** Whether omp draws replies through extension text renderers. */
 export const textRenderersOn = () => textRenderersSetting?.get(ompSettings) === true;
 
-/** What `/stretch` last chose, for every omp process: `{ "mode": "off" | "light" | "dense" | "section", "motion": "grow" | "fast" | "instant" }`. */
-const MODE_FILE = join(homedir(), ".omp", "agent", "stretch.json");
+/** Where `/stretch` saves what it last chose, for every omp process: `mode` and `motion`, one file each. */
+const SETTINGS_DIR = join(homedir(), ".omp", "agent");
 
 type Saved = { mode?: Mode; motion: Motion };
 
-/** The saved settings as written, unknown keys included; `{}` when nothing is saved yet. Throws when the file is unreadable. */
-function readFile(): Record<string, unknown> {
-  let saved: unknown;
-  try {
-    saved = JSON.parse(readFileSync(MODE_FILE, "utf8"));
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return {};
-    throw error;
-  }
-  return saved && typeof saved === "object" && !Array.isArray(saved) ? (saved as Record<string, unknown>) : {};
-}
-
 /** The saved mode, if any, and motion, `grow` unless saved; a broken file reads as nothing saved. */
 export function readSaved(): Saved {
-  let saved: Record<string, unknown> = {};
-  try {
-    saved = readFile();
-  } catch {}
-  const { mode, motion } = saved;
+  const { mode, motion } = readSettings(SETTINGS_DIR, ["motion"]);
   return { mode: isMode(mode) ? mode : undefined, motion: isMotion(motion) ? motion : "grow" };
 }
 
-/**
- * Merged into what is saved, keys this version does not know included, written whole and renamed into
- * place, so a process reading it never sees half a file. A file that cannot be read is not overwritten.
- */
+/** Saved for every omp process; each setting has its own file, so two sessions saving at once keep both. */
 export function save(change: Partial<Saved>): void {
-  const temp = `${MODE_FILE}.${process.pid}.tmp`;
-  writeFileSync(temp, `${JSON.stringify({ ...readFile(), ...change })}\n`);
-  renameSync(temp, MODE_FILE);
+  saveSettings(SETTINGS_DIR, change);
 }
 
 export type Motion = "grow" | "fast" | "instant";
@@ -76,8 +55,8 @@ export const isMode = (value: unknown): value is Mode => MODE_CHOICES.some(choic
 /** What `/stretch status` reports: this process's mode, the saved one, and what actually draws and clicks. */
 export function statusText(update = knownUpdate()): string {
   const { mode: saved, motion } = readSaved();
-  const savedText =
-    saved === undefined ? `nothing saved in ${MODE_FILE} (default dense)` : `${saved} (${MODE_FILE})`;
+  const modeFile = fileOf(SETTINGS_DIR, "mode");
+  const savedText = saved === undefined ? `nothing saved in ${modeFile} (default dense)` : `${saved} (${modeFile})`;
   const pending = saved !== undefined && saved !== modeOf() ? `; switches to ${saved} on the next message` : "";
   const drawing = textRenderersOn()
     ? "omp's text renderer"
