@@ -30,9 +30,10 @@ function noteDrawn(timestamp: number): void {
 }
 
 /**
- * omp's assistant text renderer: short forms while streaming, then links (to cc-stretch.invalid
- * for the Tern plugin, or of the scheme this extension claimed), or long forms with stretches off or
- * where no pick can land.
+ * omp's assistant text renderer: short forms while streaming, then links (of the scheme this
+ * extension claimed wherever omp routes their picks here, a Tern with the `links` feature included,
+ * else to cc-stretch.invalid for the Tern plugin), or long forms with stretches off or where no
+ * pick can land.
  */
 export const renderText: TextRenderer = ({ message, contentIndex, text, streaming }) => {
   noteDrawn(message.timestamp);
@@ -42,7 +43,8 @@ export const renderText: TextRenderer = ({ message, contentIndex, text, streamin
   if (stretches(parts).length === 0) return undefined;
   if (streaming) return streamingView(parts);
   renderedBlocks.set(id, text);
-  if (shared.mode === "off" || (!CLICKABLE && !pickable())) return writeOpen(parts);
-  const prefix = CLICKABLE ? HREF : `${LINK_SCHEME}:`;
+  const routed = pickable();
+  if (shared.mode === "off" || (!CLICKABLE && !routed)) return writeOpen(parts);
+  const prefix = routed ? `${LINK_SCHEME}:` : HREF;
   return drawLinks(parts, id, (op, index) => `${prefix}${op}/${message.timestamp}/${contentIndex}/${index}`);
 };

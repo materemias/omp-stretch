@@ -83,11 +83,13 @@ export function statusText(update = knownUpdate()): string {
     ? "omp's text renderer"
     : "off: Extension Reply Renderers is off, so replies show as written";
   const clicks = CLICKABLE
-    ? !textRenderersOn()
-      ? `off: ${TERN_HELP}; stretches are not requested`
-      : shared.watcher
-        ? `on (Tern; needs the omp-stretch Tern plugin; clicks land in ${CLICK_DIR})`
-        : `off: click watcher not running on ${CLICK_DIR}`
+    ? pickable()
+      ? "on (Tern routes link clicks to omp; the Tern plugin is not needed)"
+      : !textRenderersOn()
+        ? `off: ${TERN_HELP}; stretches are not requested`
+        : shared.watcher
+          ? `on (Tern; needs the omp-stretch Tern plugin; clicks land in ${CLICK_DIR})`
+          : `off: click watcher not running on ${CLICK_DIR}`
     : pickable()
       ? "on: the link hint key (app.links.hint) tags each stretch to pick, or click one with tui.mouse on"
       : `off: ${PICK_HELP}; stretches drawn open`;

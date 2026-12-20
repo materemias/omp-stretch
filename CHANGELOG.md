@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Features
+
+- Stretches open in Tern without the Tern plugin, once Tern and omp route link clicks.
+
 ### Docs
 
 - The README explains how to restore `/stretch` with `omp plugin doctor --fix` after `npm prune`.

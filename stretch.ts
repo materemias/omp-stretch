@@ -2,11 +2,12 @@
 // chat shows each short form as a link, and picking it grows it in place. The session keeps the
 // model's markup as written.
 //
-// In Tern, clicks reach omp through the `omp-stretch` Tern plugin (tern-plugin/), which claims links
-// to cc-stretch.invalid and drops each as a file in this process's click directory. omp's assistant
-// text renderer draws those links; in a plain terminal it draws `cc-stretch:` links that omp lets the
-// reader pick by hint tag or click and hands to `link_activate`. Where no pick can land, stretches
-// are drawn open and the model is not asked to write them.
+// omp's assistant text renderer draws `cc-stretch:` links wherever omp lets the reader pick them and
+// hands the pick to `link_activate`: by hint tag or click in a plain terminal, by click in a Tern
+// that routes link clicks back (its `links` feature). In any other Tern pane, clicks reach omp
+// through the `omp-stretch` Tern plugin (tern-plugin/) instead, which claims links to cc-stretch.invalid and
+// drops each as a file in this process's click directory. Where no pick can land, stretches are
+// drawn open and the model is not asked to write them.
 import type { AssistantMessage } from "@oh-my-pi/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import {
@@ -34,7 +35,7 @@ import {
   statusText,
   textRenderersOn,
 } from "./src/settings.ts";
-import { answers, CLICKABLE, modeOf, redrawAll, renderedBlocks, seen, shared } from "./src/state.ts";
+import { answers, CLICKABLE, modeOf, pickable, redrawAll, renderedBlocks, seen, shared } from "./src/state.ts";
 import { CURRENT, checkForUpdate, checksEnabled, errorText, installUpdate, knownUpdate } from "./src/update.ts";
 
 // omp's bound keys, to name the link hint key in the footer; an internal module, so it may be missing.
@@ -72,14 +73,12 @@ function pickHint(): string {
 export default function stretch(pi: ExtensionAPI): void {
   attach();
   pi.registerAssistantTextRenderer(renderText);
-  if (!CLICKABLE) {
-    pi.registerLinkScheme(LINK_SCHEME);
-    // Redraws go through the main session's UI, which is also the one a focused subagent's pick gets.
-    pi.on("link_activate", ({ url, scheme }) => {
-      const found = parseClick(url.slice(scheme.length + 1));
-      if (found) click(found.op, found.timestamp, found.blockIndex, found.index);
-    });
-  }
+  pi.registerLinkScheme(LINK_SCHEME);
+  // Redraws go through the main session's UI, which is also the one a focused subagent's pick gets.
+  pi.on("link_activate", ({ url, scheme }) => {
+    const found = parseClick(url.slice(scheme.length + 1));
+    if (found) click(found.op, found.timestamp, found.blockIndex, found.index);
+  });
   /** Linkable stretches of the main session's replies since the last note. */
   let pending: { id: string; short: string }[] = [];
   shared.wrote = written => pending.push(...written);
@@ -89,12 +88,11 @@ export default function stretch(pi: ExtensionAPI): void {
   let lastPlain = false;
   const isMainTui = (ctx: { mode: string; agent: { kind: string } }) => ctx.mode === "tui" && ctx.agent.kind === "main";
   /**
-   * Whether the reader can open a stretch: through the Tern plugin on links omp's text renderers
-   * draw, or by picking the links omp routes here.
+   * Whether the reader can open a stretch: by picking the links omp routes here, or in a Tern pane
+   * through the Tern plugin on links omp's text renderers draw.
    */
-  const pickableIn = (ctx: ExtensionContext) =>
-    CLICKABLE ? textRenderersOn() : ctx.ui.getLinkClicksAvailable?.() === true;
-  const active = (ctx: ExtensionContext) => isMainTui(ctx) && pickableIn(ctx) && shared.mode !== "off";
+  const canOpen = () => pickable() || (CLICKABLE && textRenderersOn());
+  const active = (ctx: ExtensionContext) => isMainTui(ctx) && canOpen() && shared.mode !== "off";
   /** The last reply the footer hint was decided for, and the hint shown. */
   let hintReply: AssistantMessage | undefined;
   let hintShown: string | undefined;
@@ -187,7 +185,7 @@ export default function stretch(pi: ExtensionAPI): void {
   };
 
   const announceMode = (ctx: ExtensionContext) => {
-    const where = pickableIn(ctx) ? "" : " (here stretches are never requested: see /stretch status)";
+    const where = canOpen() ? "" : " (here stretches are never requested: see /stretch status)";
     ctx.ui.notify(`Stretchtext is ${modeOf()} for every omp session${where}.`, "info");
   };
 
@@ -340,8 +338,8 @@ export default function stretch(pi: ExtensionAPI): void {
     followSession(ctx);
     announceUpdate(ctx);
     shared.rerender = timestamp => ctx.ui.rerenderMessage?.(timestamp);
+    shared.linkClicks = () => ctx.ui.getLinkClicksAvailable?.() === true;
     if (!CLICKABLE) {
-      shared.linkClicks = () => ctx.ui.getLinkClicksAvailable?.() === true;
       shared.pressStatus = text => ctx.ui.setStatus?.(PRESS_STATUS_KEY, text);
       // Links appear and vanish without a new reply: a loaded session's become pickable only after
       // it loads, and `/stretch off` or a change of omp's settings redraws them open.
@@ -391,7 +389,7 @@ export default function stretch(pi: ExtensionAPI): void {
     const saved = readSaved().mode;
     if (saved !== undefined) applyMode(saved);
     // Where no pick can land, the model writes no stretches: they could only show open.
-    const mode = pickableIn(ctx) ? modeOf() : "off";
+    const mode = canOpen() ? modeOf() : "off";
     // A mode the model was not prompted with last time: the switch note tells it.
     const told = prompted !== undefined && prompted !== mode ? mode : undefined;
     prompted = mode;

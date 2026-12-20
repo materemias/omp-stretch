@@ -5,6 +5,13 @@ import { clickRoot, type DeepenAnswer, type Mode, withAnswers } from "../stretch
 export const CLICK_DIR = join(clickRoot(process.env), String(process.pid));
 export const CLICKABLE = process.env.TERN_PANE !== undefined;
 
+// omp's `nativeFeature`, to tell a Tern that routes link clicks back (its `links` feature) from omp
+// drawing rows in a Tern pane (tmux, `TERN_TSP=0`); an internal module, so it may be missing.
+const nativeFeature: ((name: string) => boolean) | undefined = await import("@oh-my-pi/pi-tui/host").then(
+  module => (typeof module.nativeFeature === "function" ? module.nativeFeature : undefined),
+  () => undefined,
+);
+
 /** A text block of one reply: `${message.timestamp}.${contentIndex}`, the index in the whole reply. */
 export type BlockId = string;
 
@@ -33,9 +40,9 @@ type Shared = {
    * stretches already written are drawn open.
    */
   mode?: Mode;
-  /** Whether omp lets the reader pick `cc-stretch:` links now; set by the main TUI session outside Tern. */
+  /** Whether omp lets the reader pick `cc-stretch:` links now (in Tern too, when it routes link clicks); set by the main TUI session. */
   linkClicks?: () => boolean;
-  /** Draws a reply again through omp's text renderers (`ctx.ui.rerenderMessage`), outside Tern. */
+  /** Draws a reply again through omp's text renderers (`ctx.ui.rerenderMessage`). */
   rerender?: (timestamp: number) => void;
   /** A reply is being drawn, outside Tern: what links it shows may have changed. */
   replyDrawn?: (timestamp: number) => void;
@@ -102,8 +109,12 @@ delete (state as { produced?: unknown }).produced;
 export const shared = state as Shared;
 export const { openKeys, seen, renderedBlocks, answers, running } = shared;
 export const modeOf = (): Mode => shared.mode ?? "dense";
-/** Outside Tern: whether omp lets the reader pick the links the text renderer draws. Tern takes clicks through its plugin. */
-export const pickable = () => shared.linkClicks?.() === true;
+/**
+ * Whether picks of the `cc-stretch:` links the text renderer draws reach `link_activate`: omp lets
+ * the reader pick them and, in a Tern pane, Tern routes their clicks back. Otherwise a Tern pane
+ * takes clicks through the Tern plugin.
+ */
+export const pickable = () => shared.linkClicks?.() === true && (!CLICKABLE || nativeFeature?.("links") === true);
 /** One block's text with its ✦ answers spliced in; cached per answer list, which a new answer replaces. */
 const splicedCache = new WeakMap<readonly DeepenAnswer[], { text: string; out: string }>();
 export function spliced(id: BlockId, text: string): string {
