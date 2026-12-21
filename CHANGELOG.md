@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Docs
+
+- The README covers Tern on the phone and says when you still need the Tern plugin.
+
 ## 0.11.0 (2026-12-21)
 
 ### Features

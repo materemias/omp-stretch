@@ -4,7 +4,7 @@
 
 ![omp in Tern: a reply in gists, two stretches opened in place, one closed with «, ✦ asking the model for more in place, then /stretch light](docs/stretch.gif)
 
-Replies arrive short: one clause per paragraph or list item. Pick a linked phrase and its detail grows right where it stands; pick `«` and it shrinks back. At the bottom of a stretch, pick ✦ and the model writes more right there. The model is told which parts you opened, so it doesn't assume you read the rest. In Tern you pick by clicking. In a plain terminal you press omp's link hint key (`Alt+O` by default) and type the letter tagged on the phrase, or click it with omp's mouse mode on; press the key twice to pick stretches that have scrolled off screen.
+Replies arrive short: one clause per paragraph or list item. Pick a linked phrase and its detail grows right where it stands; pick `«` and it shrinks back. At the bottom of a stretch, pick ✦ and the model writes more right there. The model is told which parts you opened, so it doesn't assume you read the rest. In Tern you click, or tap in Tern on your phone. In a plain terminal you press omp's link hint key (`Alt+O` by default) and type the letter tagged on the phrase, or click it with omp's mouse mode on; press the key twice to pick stretches that have scrolled off screen.
 
 <details>
 <summary>In a plain terminal</summary>
@@ -32,27 +32,39 @@ It needs omp 19.2.0 or newer. Then set it up for where you run omp:
   ```
 
   Then pick how you open stretches. omp's link hint key (`app.links.hint`, `Alt+O` by default) works out of the box. To click them instead, also turn on **Appearance → Display → Mouse Click-to-Focus**, or add `mouse: true` under `tui:` in `config.yml`. While mouse mode is on, omp takes over the mouse: select text with `Shift`+drag and scroll with `Shift`+wheel.
-- **Tern**: turn on **Extension Reply Renderers** as for a plain terminal: Tern draws the stretches through it. From Tern 1.0.1 and omp 19.8.7 on, stretches open on click with nothing else installed. With an older Tern or omp, or with omp drawing rows in a Tern pane (inside tmux, say), link the Tern plugin, which opens them instead:
-
-  ```sh
-  tern plugin link ~/.omp/plugins/node_modules/omp-stretch/tern-plugin
-  ```
-
-  Keep it linked while an older Tern window may attach to your sessions, such as a phone not yet updated: Tern routes no link clicks while one is attached.
+- **Tern**, on the desktop and on the phone: turn on **Extension Reply Renderers** as for a plain terminal, since Tern draws the stretches through it. With Tern 1.0.1 and omp 19.8.7 or newer there is nothing else to install, also when omp runs on another machine. Older versions, and omp inside tmux, need [the Tern plugin](#the-tern-plugin-for-older-versions-and-tmux).
 
 Restart omp, then run `/stretch status`. Its `Clicks:` line should say `on`; if it says `off`, it lists what is missing. Until then, the model isn't asked to write stretches, and replies that already hold some show them fully open, or as raw `{{short|long}}` markup while **Extension Reply Renderers** is off.
-
-Using omp on another machine through Tern remoting with the Tern plugin? Install it on both: on the machine running omp as above, and on the one whose Tern window you click in. The window side needs no omp:
-
-```sh
-tern plugin install github.com/materemias/omp-stretch/tern-plugin
-```
 
 If you use omp's advisor, add this line to `~/.omp/agent/WATCHDOG.md` so it knows the `{{short|long}}` markup is the reply format and doesn't ask the agent to remove it:
 
 ```
 @~/.omp/plugins/node_modules/omp-stretch/advisor.md
 ```
+
+### The Tern plugin, for older versions and tmux
+
+You need it only when Tern doesn't pass link clicks to omp:
+
+- Tern is older than 1.0.1, or omp is older than 19.8.7.
+- omp draws plain rows in a Tern pane, as it does inside tmux.
+- An older Tern window is attached to the session, such as a phone you haven't updated. While it is, clicks need the plugin in your up-to-date windows too.
+
+Link it on the machine that runs omp:
+
+```sh
+tern plugin link ~/.omp/plugins/node_modules/omp-stretch/tern-plugin
+```
+
+If you click in a Tern window on another machine, install it there too. That machine needs no omp:
+
+```sh
+tern plugin install github.com/materemias/omp-stretch/tern-plugin
+```
+
+On iOS you would have to copy the plugin in by hand through the Files app, so update Tern there instead.
+
+If you have the plugin from before and none of this applies, remove it with `tern plugin unlink omp-stretch`, or `tern plugin remove omp-stretch` where you installed it. `/stretch status` says `the Tern plugin is not needed` when Tern passes the clicks itself.
 
 ### If `/stretch` disappears
 
@@ -64,15 +76,17 @@ If the link points to a missing target or a directory occupies its path, doctor 
 
 ## Updates
 
-Once a day at most, omp-stretch asks GitHub for its latest release. A newer one shows a single notice in omp, once per version; after that, `/stretch status` keeps naming it. Run `/stretch update` to install it, then restart omp. It refreshes the marketplace, upgrades the plugin and, in Tern, points the Tern plugin link at the new copy, which Tern would otherwise keep on the old one. By hand, that is `omp plugin marketplace update omp-stretch`, `omp plugin upgrade omp-stretch@omp-stretch` and the `tern plugin link` line above.
+Once a day at most, omp-stretch asks GitHub for its latest release. A newer one shows a single notice in omp, once per version; after that, `/stretch status` keeps naming it. Run `/stretch update` to install it, then restart omp. It refreshes the marketplace and upgrades the plugin. By hand, that is `omp plugin marketplace update omp-stretch` and `omp plugin upgrade omp-stretch@omp-stretch`.
 
-On a machine with only the Tern plugin (the window side of remoting), the plugin checks the same way and shows a toast once per version. Run **Update omp stretch** from Tern's palette to install it, or by hand:
+If you linked the Tern plugin, `/stretch update` also points the link at the new copy, which Tern would otherwise keep on the old one. By hand, run the `tern plugin link` line above again.
+
+On a machine where you installed only the Tern plugin, the plugin checks the same way and shows a toast once per version. Run **Update omp stretch** from Tern's palette to install it, or by hand:
 
 ```sh
 tern plugin install github.com/materemias/omp-stretch/tern-plugin --force
 ```
 
-When you open a stretch in a remote host's pane and the window's Tern plugin and the host's are different releases, a toast says which side is older and how to update it, once per pair of releases. The host's plugin must be 0.9.2 or newer to check.
+With the Tern plugin on both machines, opening a stretch in a remote host's pane shows a toast if the two are different releases. It says which side is older and how to update it, once per pair of releases. The host's plugin must be 0.9.2 or newer to check.
 
 Set `OMP_STRETCH_UPDATE_CHECK=0` in omp's environment to turn the omp check off. Only a copy omp installed checks; a checkout you linked yourself does not.
 
