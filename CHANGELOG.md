@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.0 (2026-12-21)
+
 ### Features
 
 - Stretches open in Tern without the Tern plugin, from Tern 1.0.1 and omp 19.8.7 on.
