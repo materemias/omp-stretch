@@ -4,7 +4,7 @@
 
 ### Features
 
-- Stretches open in Tern without the Tern plugin, once Tern and omp route link clicks.
+- Stretches open in Tern without the Tern plugin, from Tern 1.0.1 and omp 19.8.7 on.
 
 ### Fixes
 

@@ -32,7 +32,7 @@ It needs omp 19.2.0 or newer. Then set it up for where you run omp:
   ```
 
   Then pick how you open stretches. omp's link hint key (`app.links.hint`, `Alt+O` by default) works out of the box. To click them instead, also turn on **Appearance → Display → Mouse Click-to-Focus**, or add `mouse: true` under `tui:` in `config.yml`. While mouse mode is on, omp takes over the mouse: select text with `Shift`+drag and scroll with `Shift`+wheel.
-- **Tern**: turn on **Extension Reply Renderers** as for a plain terminal: Tern draws the stretches through it. A Tern and an omp that route link clicks themselves (Tern's `links` feature) open stretches on click with nothing else installed. With an older Tern, or with omp drawing rows in a Tern pane (inside tmux, say), link the Tern plugin, which opens them instead:
+- **Tern**: turn on **Extension Reply Renderers** as for a plain terminal: Tern draws the stretches through it. From Tern 1.0.1 and omp 19.8.7 on, stretches open on click with nothing else installed. With an older Tern or omp, or with omp drawing rows in a Tern pane (inside tmux, say), link the Tern plugin, which opens them instead:
 
   ```sh
   tern plugin link ~/.omp/plugins/node_modules/omp-stretch/tern-plugin
