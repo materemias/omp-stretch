@@ -54,7 +54,15 @@ local function deliver(pid: string?, action: string?)
 	local dir = root .. "/" .. pid
 	if tern.fs.exists(dir) then
 		seq += 1
-		tern.fs.write(string.format("%s/%d-%d.click", dir, math.floor(tern.now() * 1000), seq), action)
+		local write = tern.fs.write(string.format("%s/%d-%d.click", dir, math.floor(tern.now() * 1000), seq), action)
+		-- Tern before 1.0.8 returns nothing and raises on failure.
+		if write then
+			write:next(function(_, err)
+				if err then
+					tern.log.warn(`click not delivered: {err}`)
+				end
+			end)
+		end
 	end
 end
 

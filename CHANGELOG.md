@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixes
+
+- On Tern 1.0.8 or later, a click that cannot be delivered shows an error again.
+
 ### Docs
 
 - The README covers Tern on the phone and says when you still need the Tern plugin.

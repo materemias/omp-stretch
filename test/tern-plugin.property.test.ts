@@ -38,6 +38,7 @@ type Seen = {
 	tabs: { block: string; args: string[]; focus: boolean }[];
 	parks: string[];
 	warns: string[];
+	raised: string[];
 	exits: number[];
 	css: string[];
 };
@@ -125,6 +126,13 @@ describe.skipIf(!LUAU)("tern plugin", () => {
 		);
 	});
 
+	test("a local click whose write fails off-thread raises, so Tern shows it", () => {
+		const local = { half: "window", url: "https://cc-stretch.invalid/7/open/1/0/0", hostKind: "local", blockTypes: [], tabOpens: true, env: {} };
+		const existing = [`${clickRoot({})}/7`];
+		expect(run({ ...local, existing, asyncWrites: true, writeFails: true }).raised).toEqual(["click not delivered: disk full"]);
+		expect(run({ ...local, existing, asyncWrites: true }).raised).toEqual([]);
+	});
+
 	// 41f7edd: the host's click block is parked as soon as it opens, so it must always end, or a failed write
 	// stays behind as a hidden pane; 0afc948: it writes where clickRoot says, as the window half does.
 	test("the host's click block always ends, delivering a valid click where clickRoot says", () => {
@@ -135,13 +143,14 @@ describe.skipIf(!LUAU)("tern plugin", () => {
 			env,
 			dirExists: fc.boolean(),
 			writeFails: fc.boolean(),
+			asyncWrites: fc.boolean(),
 			kvFails: fc.boolean(),
 		});
 		fc.assert(
-			fc.property(block, ({ pid, action, window, env, dirExists, writeFails, kvFails }) => {
+			fc.property(block, ({ pid, action, window, env, dirExists, writeFails, asyncWrites, kvFails }) => {
 				const dir = `${clickRoot(env)}/${pid}`;
 				const args = window === undefined ? [pid, action] : [pid, action, window];
-				const seen = run({ half: "host", args, env, existing: dirExists ? [dir] : [], writeFails, kvFails });
+				const seen = run({ half: "host", args, env, existing: dirExists ? [dir] : [], writeFails, asyncWrites, kvFails });
 				expect(seen.exits).toEqual([0]);
 				const delivers = /^\d+$/.test(pid) && dirExists;
 				expect(seen.writes).toEqual(delivers && !writeFails ? [{ path: `${dir}/1500-1.click`, data: action }] : []);

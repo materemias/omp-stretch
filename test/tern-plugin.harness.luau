@@ -27,7 +27,9 @@ local function encode(value: any): string
 	return "{" .. table.concat(fields, ",") .. "}"
 end
 
-local seen = { writes = {}, tabs = {}, parks = {}, warns = {}, exits = {}, css = {} }
+local seen = { writes = {}, tabs = {}, parks = {}, warns = {}, exits = {}, css = {}, raised = {} }
+-- Callbacks of settled awaitables, run once the handler has returned, as Tern does.
+local settled = {}
 local routes = {}
 local blocks = {}
 local existing = {}
@@ -52,11 +54,22 @@ local tern = {
 		exists = function(path: string): boolean
 			return existing[path] == true
 		end,
-		write = function(path: string, data: string)
-			if CASE.writeFails then
+		-- Tern 1.0.8 returns an awaitable and reports a failure there; older ones return nothing and raise.
+		write = function(path: string, data: string): any
+			if CASE.writeFails and not CASE.asyncWrites then
 				error("disk full")
 			end
-			table.insert(seen.writes, { path = path, data = data })
+			if not CASE.writeFails then
+				table.insert(seen.writes, { path = path, data = data })
+			end
+			if not CASE.asyncWrites then
+				return nil
+			end
+			return { next = function(_self, fn)
+				table.insert(settled, function()
+					fn(nil, if CASE.writeFails then "disk full" else nil)
+				end)
+			end }
 		end,
 		read = function(path: string): string
 			if path == "/plugin/plugin.toml" then
@@ -132,6 +145,12 @@ else
 		toast = function() end,
 	}
 	blocks.click.init(cx, CASE.args, nil)
+end
+for _, fn in settled do
+	local ok, err = pcall(fn)
+	if not ok then
+		table.insert(seen.raised, err)
+	end
 end
 
 print(encode(seen))

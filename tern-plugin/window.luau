@@ -94,7 +94,15 @@ tern.route.link(function(link: LinkRequest, cx: WindowCx): RouteDecision?
 	local dir = root .. "/" .. pid
 	if tern.fs.exists(dir) then
 		seq += 1
-		tern.fs.write(string.format("%s/%d-%d.click", dir, math.floor(tern.now() * 1000), seq), action)
+		local write = tern.fs.write(string.format("%s/%d-%d.click", dir, math.floor(tern.now() * 1000), seq), action)
+		-- Raised, so Tern logs and toasts it. Tern before 1.0.8 returns nothing and raises by itself.
+		if write then
+			write:next(function(_, err)
+				if err then
+					error(`click not delivered: {err}`, 0)
+				end
+			end)
+		end
 	end
 	return { handled = true }
 end)
