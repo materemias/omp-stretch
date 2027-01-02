@@ -5,6 +5,7 @@
 ### Fixes
 
 - On Tern 1.0.8 or later, a click that cannot be delivered shows an error again.
+- Replies get stretches again in a chat started by a voice call or with stretches off.
 
 ### Docs
 

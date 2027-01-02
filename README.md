@@ -107,7 +107,7 @@ In Tern, an opened stretch grows into place. `/stretch motion grow` (default) ta
 
 You read about 40% fewer words before opening anything: 157 words per reply against 263 before, across my recent sessions. The detail is one pick away, and details can hold further details. The cost is about 0.3% of a session's cost: the model writes every level up front, so you read less, but you don't pay less.
 
-Deep in a long session the model tends to stop writing stretches, and one plain reply tends to be followed by more. So when a reply comes back with 800 or more characters of prose (code blocks aside) and no stretches, your next message carries a one-line reminder, about 30 tokens.
+Deep in a long session the model tends to stop writing stretches, and one plain reply tends to be followed by more. So when a reply comes back with 800 or more characters of prose (code blocks aside) and no stretches, your next message carries a one-line reminder, about 30 tokens. A conversation that may have started without the instructions, such as one a voice call opened, gets them in full once instead, about 900 tokens.
 
 ## Ask for more
 

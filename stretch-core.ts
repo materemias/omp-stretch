@@ -39,4 +39,4 @@ export {
   spliceAnswer,
   withAnswers,
 } from "./src/core/deepen";
-export { isPlainReply, PLAIN_REMINDER, promptTransition, readNote } from "./src/core/notes";
+export { type BranchEntry, guideMissed, isPlainReply, notedMode, PLAIN_REMINDER, promptTransition, readNote } from "./src/core/notes";

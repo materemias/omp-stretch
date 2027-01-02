@@ -13,6 +13,44 @@ export function readNote(written: { id: string; short: string }[], opened: Reado
   return `Stretchtext: since your last reply the reader opened ${quote(yes)}${no.length > 0 ? `; they did not open ${quote(no)}` : ""}`;
 }
 
+/** A session entry, as far as `guideMissed` reads it. */
+export type BranchEntry = {
+  type?: string;
+  customType?: string;
+  attribution?: string;
+  content?: unknown;
+  message?: { role?: string; content?: unknown };
+};
+
+/**
+ * Whether the model may never have got the guide: the conversation's first reply answered nothing
+ * the user typed (a `/live` voice call starts one without `before_agent_start`), or `suspect` (a long
+ * plain reply, or stretches just turned on), and it has neither written a stretch nor got the guide in
+ * a note. Some providers, such as Meridian over the Claude SDK, keep the system prompt a conversation
+ * started with, so a guide added to it later never reaches the model.
+ */
+export function guideMissed(branch: readonly BranchEntry[], noteType: string, suspect: boolean): boolean {
+  let prompted = false;
+  let replied = false;
+  let missed = suspect;
+  for (const { type, customType, attribution, content, message } of branch) {
+    if (type === "custom_message" && customType === noteType) {
+      if (typeof content === "string" && ALL_GUIDES.some(guide => content.includes(guide))) return false;
+    } else if ((type === "message" && message?.role === "user") || (type === "custom_message" && attribution === "user")) {
+      // A `/skill:` command is a custom message the user typed.
+      prompted = true;
+    } else if (type === "message" && message?.role === "assistant") {
+      if (!replied && !prompted) missed = true;
+      replied = true;
+      if (!Array.isArray(message.content)) continue;
+      for (const block of message.content as { type?: string; text?: string }[]) {
+        if (block.type === "text" && block.text !== undefined && hasStretch(block.text)) return false;
+      }
+    }
+  }
+  return replied && missed;
+}
+
 const ALL_GUIDES = [guideFor("light"), guideFor("dense"), guideFor("section")];
 const SWITCH_NOTE: Record<Level, string> = {
   light: "Stretchtext is now light: at its shortest, a sentence or two per paragraph or list item.",
@@ -20,6 +58,17 @@ const SWITCH_NOTE: Record<Level, string> = {
   section:
     "Stretchtext is now section: at its shortest, each section under a heading shows one line, its finding; inside it, each paragraph or list item shows only its gist.",
 };
+
+/** The mode a note told the model to write in; undefined for a note that set none. */
+export function notedMode(note: string): Mode | undefined {
+  if (note.includes(guideFor("light"))) return "light";
+  if (note.includes(guideFor("dense"))) return "dense";
+  if (note.includes(guideFor("section"))) return "section";
+  return /^Stretchtext is now (off|light|dense|section)\b/.exec(note)?.[1] as Mode | undefined;
+}
+
+/** Any stretch written, even one drawn open or never closed, means the model still writes them. */
+const hasStretch = (text: string) => text.includes("{{") && stretches(parse(text)).some(s => s.long !== undefined);
 
 /** Characters of prose past which a reply needs stretches: more than three sentences or so. */
 const LONG_REPLY = 800;
@@ -33,8 +82,7 @@ const FENCED_BLOCK = /^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?^[ \t]*\1[ \t]*$/gm;
  * out of the length, since stretches never go there.
  */
 export function isPlainReply(text: string): boolean | undefined {
-  // Any stretch written, even one drawn open or never closed, means the model still writes them.
-  if (text.includes("{{") && stretches(parse(text)).some(s => s.long !== undefined)) return false;
+  if (hasStretch(text)) return false;
   return text.replace(FENCED_BLOCK, "").trim().length >= LONG_REPLY ? true : undefined;
 }
 
@@ -53,6 +101,7 @@ export function promptTransition(
   written: { id: string; short: string }[],
   opened: ReadonlySet<string>,
   lastPlain = false,
+  missed = false,
 ): { systemPrompt: string[] | undefined; content: string | undefined } {
   const others = systemPrompt.filter(part => !ALL_GUIDES.includes(part));
   if (mode === "off") {
@@ -64,11 +113,11 @@ export function promptTransition(
     };
   }
   const guide = guideFor(mode);
-  // A switch note already tells the model how to write from now on.
-  const lead = switched === undefined ? (lastPlain ? PLAIN_REMINDER : undefined) : SWITCH_NOTE[mode];
+  // A switch note already tells the model how to write from now on; the guide itself tells it all.
+  const lead = missed ? guide : switched === undefined ? (lastPlain ? PLAIN_REMINDER : undefined) : SWITCH_NOTE[mode];
   const unchanged = systemPrompt.includes(guide) && others.length === systemPrompt.length - 1;
   return {
     systemPrompt: unchanged ? undefined : [...others, guide],
-    content: [lead, readNote(written, opened)].filter(text => text !== undefined).join(" ") || undefined,
+    content: [lead, readNote(written, opened)].filter(text => text !== undefined).join(missed ? "\n\n" : " ") || undefined,
   };
 }

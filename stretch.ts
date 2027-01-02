@@ -11,10 +11,13 @@
 import type { AssistantMessage } from "@oh-my-pi/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import {
+  type BranchEntry,
   DEEPEN_REPORTED,
   deepenNote,
+  guideMissed,
   isLinkable,
   isPlainReply,
+  notedMode,
   LINK_SCHEME,
   type Mode,
   parse,
@@ -308,7 +311,7 @@ export default function stretch(pi: ExtensionAPI): void {
     shared.deepened.length = 0;
     lastPlain = false;
     let lastReply: AssistantMessage | undefined;
-    type Entry = { type?: string; customType?: string; content?: unknown; data?: unknown; message?: { role?: string; content?: unknown } };
+    type Entry = BranchEntry & { data?: unknown };
     for (const entry of ctx.sessionManager.getBranch() as Entry[]) {
       if (entry.type === "message") {
         // As live: a prompt carries any reminder, and the replies after it decide the next one.
@@ -320,7 +323,10 @@ export default function stretch(pi: ExtensionAPI): void {
         continue;
       }
       if (entry.type === "custom_message" && entry.customType === NOTE_TYPE) {
-        if (typeof entry.content === "string" && entry.content.includes(DEEPEN_REPORTED)) shared.deepened.length = 0;
+        if (typeof entry.content !== "string") continue;
+        if (entry.content.includes(DEEPEN_REPORTED)) shared.deepened.length = 0;
+        // A note stays in the conversation: after a restart, a mode that differs from it needs a new one.
+        prompted = notedMode(entry.content) ?? prompted;
         continue;
       }
       if (entry.type !== "custom" || entry.customType !== DEEPEN_TYPE) continue;
@@ -392,10 +398,13 @@ export default function stretch(pi: ExtensionAPI): void {
     const mode = canOpen() ? modeOf() : "off";
     // A mode the model was not prompted with last time: the switch note tells it.
     const told = prompted !== undefined && prompted !== mode ? mode : undefined;
+    const suspect = lastPlain || prompted === "off";
     prompted = mode;
-    const transition = promptTransition(event.systemPrompt, mode, told, pending, seen, lastPlain);
+    // A guide added to a running conversation's system prompt may not arrive: send it as a note too.
+    const missed = mode !== "off" && guideMissed(ctx.sessionManager.getBranch() as BranchEntry[], NOTE_TYPE, suspect);
+    const transition = promptTransition(event.systemPrompt, mode, told, pending, seen, lastPlain, missed);
     const added = mode === "off" ? undefined : deepenNote(shared.deepened.splice(0));
-    const content = [transition.content, added].filter(text => text !== undefined).join(" ") || undefined;
+    const content = [transition.content, added].filter(text => text !== undefined).join(missed ? "\n\n" : " ") || undefined;
     if (mode !== "off") {
       lastPlain = false;
       pending = [];

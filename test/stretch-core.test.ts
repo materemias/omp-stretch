@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { clickRoot, DEEPEN, guideFor, isPlainReply, KEY_SEPARATOR, lengthOf, linkedMarkdown, type LinkView, parse, parseClick, PLAIN_REMINDER, promptTransition, readNote, spliceAnswer, streamingView, stretches, withAnswers, writeOpen } from "../stretch-core.ts";
+import { clickRoot, DEEPEN, guideFor, guideMissed, isPlainReply, KEY_SEPARATOR, lengthOf, linkedMarkdown, type LinkView, notedMode, parse, parseClick, PLAIN_REMINDER, promptTransition, readNote, spliceAnswer, streamingView, stretches, withAnswers, writeOpen } from "../stretch-core.ts";
 
 const closed: LinkView = { href: (op, index) => `u/${op}/${index}`, isOpen: () => false };
 
@@ -400,6 +400,37 @@ describe("promptTransition", () => {
     expect(promptTransition(prompt, "dense", undefined, written, opened, true).content).toBe(`${PLAIN_REMINDER} ${readNote(written, opened)}`);
     expect(promptTransition(prompt, "light", "light", [], opened, true).content).toStartWith("Stretchtext is now light:");
     expect(promptTransition(prompt, "off", undefined, [], opened, true).content).toBeUndefined();
+  });
+
+  test("a note tells which mode it set, so a restarted omp can announce another", () => {
+    for (const mode of ["light", "dense", "section"] as const) {
+      expect(notedMode(promptTransition(["base"], mode, mode, [], opened).content!)).toBe(mode);
+      expect(notedMode(promptTransition(["base"], mode, undefined, written, opened, true, true).content!)).toBe(mode);
+    }
+    expect(notedMode(promptTransition(["base"], "off", "off", [], opened).content!)).toBe("off");
+    expect(notedMode(PLAIN_REMINDER)).toBeUndefined();
+    expect(notedMode(readNote(written, opened)!)).toBeUndefined();
+  });
+
+  test("sends the guide as a note once, in a conversation that began without it", () => {
+    const NOTE = "note";
+    const user = { type: "message", message: { role: "user", content: "hi" } };
+    const reply = (text: string) => ({ type: "message", message: { role: "assistant", content: [{ type: "text", text }] } });
+    const voice = { type: "custom_message", customType: "live-delegation", content: "spoken" };
+    const note = (content: string) => ({ type: "custom_message", customType: NOTE, content });
+
+    expect(guideMissed([voice, reply("ok")], NOTE, false)).toBe(true);
+    expect(guideMissed([voice, reply("ok"), user, note(PLAIN_REMINDER), reply("plain")], NOTE, false)).toBe(true);
+    expect(guideMissed([voice, reply("ok"), user, note(guideFor("light")), reply("plain")], NOTE, true)).toBe(false);
+    expect(guideMissed([voice, reply("{{a|a b}}")], NOTE, true)).toBe(false);
+    expect(guideMissed([user, reply("ok")], NOTE, false)).toBe(false);
+    const skill = { type: "custom_message", customType: "skill-prompt", attribution: "user", content: "/skill:x" };
+    expect(guideMissed([skill, reply("ok"), user], NOTE, false)).toBe(false);
+    expect(guideMissed([user, reply("long and plain")], NOTE, true)).toBe(true);
+    expect(guideMissed([], NOTE, true)).toBe(false);
+
+    const sent = promptTransition(["base"], "dense", "dense", written, opened, true, true);
+    expect(sent.content).toBe(`${guideFor("dense")}\n\n${readNote(written, opened)}`);
   });
 
   test("a reply is plain when its prose is long with no stretch markup, and says nothing when short", () => {
